@@ -1,0 +1,17 @@
+# Build artifacts
+.build/
+.swiftpm/
+*.xcodeproj
+Package.resolved
+
+# Distribution output
+dist/
+
+# macOS / Finder
+.DS_Store
+._*
+
+# IDE (IntelliJ IDEA / AppCode / VS Code)
+.idea/
+*.iml
+.vscode/
