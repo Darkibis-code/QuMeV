@@ -18,6 +18,8 @@ final class QuMeVApp {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowControllers: [NSWindowController] = []
     private var pendingURLs: [URL] = []
+    private var launchURLs: [URL] = []
+    private var didFinishLaunching = false
 
     static let recentDefaultsKey = "RecentFiles"
     static let maxRecent = 12
@@ -75,13 +77,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.buildMenu()
             self?.renameWindows()
         }
-        createViewerWindow()
+        launchURLs = Self.commandLineURLs()
+        // A real file argument is handled in applicationDidFinishLaunching (opens the single window
+        // on that file). Without arguments the last viewed file is reopened there too - so the
+        // empty window is only created later, which avoids a second "empty" window on launch.
+    }
 
-        if let arg = CommandLine.arguments.dropFirst().first {
+    static func commandLineURLs() -> [URL] {
+        CommandLine.arguments.dropFirst().compactMap { arg in
+            guard !arg.hasPrefix("-") else { return nil }
             let url = URL(fileURLWithPath: arg)
-            if FileManager.default.fileExists(atPath: url.path) {
-                pendingURLs.append(url)
-            }
+            return FileManager.default.fileExists(atPath: url.path) ? url : nil
         }
     }
 
@@ -142,18 +148,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        didFinishLaunching = true
+        var files = pendingURLs + launchURLs
+        pendingURLs.removeAll()
+        launchURLs.removeAll()
+        if files.isEmpty, NSApp.activationPolicy() == .regular,
+           let lastPath = UserDefaults.standard.string(forKey: "LastViewedFile") {
+            let url = URL(fileURLWithPath: lastPath)
+            if FileManager.default.fileExists(atPath: url.path) {
+                files.append(url)
+            }
+        }
+        if windowControllers.isEmpty {
+            // Create the single startup window and open everything there.
+            if let first = files.first {
+                let controller = createViewerWindow()
+                controller.model.open(url: first)
+                for extra in files.dropFirst() {
+                    if let existing = viewerController(forFolder: extra.deletingLastPathComponent()) {
+                        existing.model.open(url: extra)
+                    } else {
+                        let c = createViewerWindow()
+                        c.model.open(url: extra)
+                    }
+                }
+            } else {
+                createViewerWindow()
+            }
+        } else if !files.isEmpty {
+            if let controller = activeViewerController {
+                openFiles(files, in: controller)
+            }
+        }
         for controller in windowControllers.compactMap({ $0.window }) {
             controller.layoutIfNeeded()
         }
         NSApp.activate(ignoringOtherApps: true)
-        if pendingURLs.isEmpty, CommandLine.arguments.count <= 1,
-           let lastPath = UserDefaults.standard.string(forKey: "LastViewedFile") {
-            let url = URL(fileURLWithPath: lastPath)
-            if FileManager.default.fileExists(atPath: url.path) {
-                pendingURLs.append(url)
-            }
-        }
-        processPendingURLs()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -237,7 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         let files = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
         guard !files.isEmpty else { return }
-        guard let controller = activeViewerController else {
+        guard didFinishLaunching, let controller = activeViewerController else {
             pendingURLs.append(contentsOf: files)
             return
         }
@@ -270,13 +300,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         return nil
-    }
-
-    private func processPendingURLs() {
-        guard !pendingURLs.isEmpty, let controller = activeViewerController else { return }
-        let urls = pendingURLs
-        pendingURLs.removeAll()
-        openFiles(urls, in: controller)
     }
 
     private func buildMenu() {
