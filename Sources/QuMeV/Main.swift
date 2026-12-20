@@ -1265,6 +1265,7 @@ final class ViewerViewController: NSViewController {
     private var isPreviewVisible = UserDefaults.standard.object(forKey: "PreviewVisibleDefault") == nil ? true : UserDefaults.standard.bool(forKey: "PreviewVisibleDefault")
     private var currentImage: NSImage?
     private var displayedURL: URL?
+    private let imageLoader = ImageLoader()
     private var lastRefreshURL: URL?
     private var zoomScale: CGFloat = 1
     private var fullScreenObservers: [NSObjectProtocol] = []
@@ -1539,6 +1540,7 @@ final class ViewerViewController: NSViewController {
         mediaContainer.menu = contextMenu
 
         model.thumbnailCleared = { [weak self] url in
+            self?.imageLoader.invalidate(url)
             self?.thumbnailCache[url] = nil
             self?.thumbnailButtons[url]?.removeFromSuperview()
             self?.thumbnailButtons[url] = nil
@@ -1552,6 +1554,7 @@ final class ViewerViewController: NSViewController {
             self?.refresh()
         }
         model.rotationPersisted = { [weak self] url in
+            self?.imageLoader.invalidate(url)
             self?.thumbnailCache[url] = nil
             if let button = self?.thumbnailButtons[url] {
                 button.image = self?.placeholderImage()
@@ -2157,29 +2160,19 @@ extension ViewerViewController: NSComboBoxDelegate {
         clickGesture?.isEnabled = canZoom && canvas.isHidden
 
         if let url, !model.isVideo {
-            if let image = NSImage(contentsOf: url) {
-                let rotated = rotatedImage(image, degrees: model.rotationAngle)
-                let previousURL = displayedURL
-                currentImage = rotated
-                imageView.image = rotated
-                fitMode = .fit
-                zoomScale = 1
-                scrollView.contentView.scroll(to: .zero)
-                scrollView.reflectScrolledClipView(scrollView.contentView)
-                applyZoomLayout()
-                if previousURL != nil, previousURL != url, model.slideshowTransition {
-                    // crossfade for photo to photo navigation
-                    imageView.wantsLayer = true
-                    imageView.alphaValue = 0.25
-                    NSAnimationContext.runAnimationGroup { ctx in
-                        ctx.duration = model.isSlideshow ? 0.4 : 0.14
-                        imageView.animator().alphaValue = 1.0
-                    }
-                } else {
-                    imageView.alphaValue = 1.0
+            if let image = imageLoader.cachedImage(for: url) {
+                display(image, for: url)
+            } else {
+                // Decode in the background. Until it arrives, the previous picture stays on screen,
+                // but currentImage is cleared so edits/export can never apply it to the new file.
+                currentImage = nil
+                zoomLabel.stringValue = ""
+                imageLoader.load(url) { [weak self] image in
+                    guard let self, let image, self.model.url == url, !self.model.isVideo else { return }
+                    self.display(image, for: url)
                 }
-                displayedURL = url
             }
+            prefetchNeighbours()
         } else {
             currentImage = nil
             imageView.image = nil
@@ -2204,6 +2197,43 @@ extension ViewerViewController: NSComboBoxDelegate {
         }
         rebuildThumbnailsIfNeeded()
         highlightCurrentThumbnail()
+    }
+
+    private func display(_ image: NSImage, for url: URL) {
+        let rotated = rotatedImage(image, degrees: model.rotationAngle)
+        let previousURL = displayedURL
+        currentImage = rotated
+        imageView.image = rotated
+        fitMode = .fit
+        zoomScale = 1
+        scrollView.contentView.scroll(to: .zero)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        applyZoomLayout()
+        if previousURL != nil, previousURL != url, model.slideshowTransition {
+            // crossfade for photo to photo navigation
+            imageView.wantsLayer = true
+            imageView.alphaValue = 0.25
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = model.isSlideshow ? 0.4 : 0.14
+                imageView.animator().alphaValue = 1.0
+            }
+        } else {
+            imageView.alphaValue = 1.0
+        }
+        displayedURL = url
+    }
+
+    /// Decodes the previous and next photos ahead of time so arrow-key navigation is instant.
+    private func prefetchNeighbours() {
+        let items = model.items
+        guard items.count > 1 else { return }
+        let index = model.index
+        let neighbours = [index + 1, index - 1]
+            .map { (($0 % items.count) + items.count) % items.count }
+            .filter { $0 != index }
+            .map { items[$0] }
+            .filter { !ViewerModel.videoExtensions.contains($0.pathExtension.lowercased()) }
+        imageLoader.prefetch(neighbours)
     }
 
     // MARK: - Zoom
