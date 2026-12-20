@@ -666,7 +666,7 @@ final class ViewerModel: NSObject {
         return "\(index + 1) / \(items.count)"
     }
 
-    static let imageExtensions: Set<String> = [
+    nonisolated static let imageExtensions: Set<String> = [
         "jpg", "jpeg", "png", "gif", "heic", "heif", "webp",
         "bmp", "tiff", "tif", "jp2", "avif", "ico", "psd",
         "exr", "hdr", "jp2", "jpx", "pcx", "tga", "sgi",
@@ -675,7 +675,7 @@ final class ViewerModel: NSObject {
         "dng", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr",
         "erf", "kdc", "mrw", "rwl", "dcr", "mos", "iiq",
     ]
-    static let videoExtensions: Set<String> = [
+    nonisolated static let videoExtensions: Set<String> = [
         "mp4", "mov", "m4v", "mpg", "mpeg",
     ]
 
@@ -1251,11 +1251,8 @@ final class ViewerViewController: NSViewController {
 
     private let barView = NSStackView()
     private let previewPanel = NSView()
-    private let previewScroll = HorizontalScrollView()
-    private let thumbnailStack = NSStackView()
+    private lazy var thumbnailStrip = ThumbnailStripView(thumbHeight: thumbHeight)
     private var previewHeightConstraint: NSLayoutConstraint!
-    private var thumbnailCache: [URL: NSImage] = [:]
-    private var thumbnailButtons: [URL: NSButton] = [:]
     private let thumbHeight: CGFloat = 64
 
     private var urlObservation: NSKeyValueObservation?
@@ -1456,18 +1453,10 @@ final class ViewerViewController: NSViewController {
         previewPanel.wantsLayer = true
         previewPanel.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.6).cgColor
 
-        thumbnailStack.orientation = .horizontal
-        thumbnailStack.spacing = 6
-        thumbnailStack.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
-        thumbnailStack.translatesAutoresizingMaskIntoConstraints = false
-
-        previewScroll.hasVerticalScroller = false
-        previewScroll.hasHorizontalScroller = true
-        previewScroll.autohidesScrollers = true
-        previewScroll.drawsBackground = false
-        previewScroll.documentView = thumbnailStack
-        previewScroll.translatesAutoresizingMaskIntoConstraints = false
-        thumbnailStack.widthAnchor.constraint(greaterThanOrEqualTo: previewScroll.contentView.widthAnchor).isActive = true
+        thumbnailStrip.translatesAutoresizingMaskIntoConstraints = false
+        thumbnailStrip.onSelect = { [weak self] url in
+            self?.model.select(url: url)
+        }
 
         root.addSubview(mediaContainer)
         root.addSubview(previewPanel)
@@ -1476,7 +1465,7 @@ final class ViewerViewController: NSViewController {
         mediaContainer.addSubview(scrollView)
         mediaContainer.addSubview(playerView)
         mediaContainer.addSubview(emptyState)
-        previewPanel.addSubview(previewScroll)
+        previewPanel.addSubview(thumbnailStrip)
 
         previewHeightConstraint = previewPanel.heightAnchor.constraint(equalToConstant: thumbHeight + 8)
         previewHeightConstraint.isActive = true
@@ -1507,13 +1496,10 @@ final class ViewerViewController: NSViewController {
             barView.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -6),
             intervalCombo.widthAnchor.constraint(equalToConstant: 44),
 
-            previewScroll.topAnchor.constraint(equalTo: previewPanel.topAnchor),
-            previewScroll.bottomAnchor.constraint(equalTo: previewPanel.bottomAnchor),
-            previewScroll.leadingAnchor.constraint(equalTo: previewPanel.leadingAnchor),
-            previewScroll.trailingAnchor.constraint(equalTo: previewPanel.trailingAnchor),
-            thumbnailStack.topAnchor.constraint(equalTo: previewPanel.topAnchor),
-            thumbnailStack.bottomAnchor.constraint(equalTo: previewPanel.bottomAnchor),
-            thumbnailStack.leadingAnchor.constraint(equalTo: previewPanel.leadingAnchor),
+            thumbnailStrip.topAnchor.constraint(equalTo: previewPanel.topAnchor),
+            thumbnailStrip.bottomAnchor.constraint(equalTo: previewPanel.bottomAnchor),
+            thumbnailStrip.leadingAnchor.constraint(equalTo: previewPanel.leadingAnchor),
+            thumbnailStrip.trailingAnchor.constraint(equalTo: previewPanel.trailingAnchor),
 
             scrollView.topAnchor.constraint(equalTo: mediaContainer.topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: mediaContainer.bottomAnchor),
@@ -1541,24 +1527,18 @@ final class ViewerViewController: NSViewController {
 
         model.thumbnailCleared = { [weak self] url in
             self?.imageLoader.invalidate(url)
-            self?.thumbnailCache[url] = nil
-            self?.thumbnailButtons[url]?.removeFromSuperview()
-            self?.thumbnailButtons[url] = nil
+            self?.thumbnailStrip.invalidate(url)
         }
         model.slideshowStateChanged = { [weak self] in
             self?.refresh()
             self?.restartSlideshowProgress()
         }
         model.onItemsReordered = { [weak self] in
-            self?.thumbnailCache.removeAll()
             self?.refresh()
         }
         model.rotationPersisted = { [weak self] url in
             self?.imageLoader.invalidate(url)
-            self?.thumbnailCache[url] = nil
-            if let button = self?.thumbnailButtons[url] {
-                button.image = self?.placeholderImage()
-            }
+            self?.thumbnailStrip.invalidate(url)
             self?.refresh()
         }
 
@@ -2195,8 +2175,8 @@ extension ViewerViewController: NSComboBoxDelegate {
         } else {
             updateSlideshowProgressUI()
         }
-        rebuildThumbnailsIfNeeded()
-        highlightCurrentThumbnail()
+        thumbnailStrip.setItems(model.items)
+        thumbnailStrip.setCurrent(model.current)
     }
 
     private func display(_ image: NSImage, for url: URL) {
@@ -2363,157 +2343,13 @@ extension ViewerViewController: NSComboBoxDelegate {
 
     // MARK: - Preview strip
 
-    private func rebuildThumbnailsIfNeeded() {
-        let items = model.items
-        let displayedOrder = thumbnailStack.arrangedSubviews.compactMap { view in
-            view.identifier.flatMap { URL(string: $0.rawValue) }
-        }
-        let orderMatches = displayedOrder == items
-        guard thumbnailButtons.count != items.count || !items.allSatisfy({ thumbnailButtons[$0] != nil }) || !orderMatches else { return }
-        thumbnailStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        thumbnailButtons.removeAll()
-
-        for itemURL in items {
-            let button = NSButton(title: "", target: self, action: #selector(thumbnailClicked(_:)))
-            button.isBordered = false
-            button.imagePosition = .imageOnly
-            button.identifier = NSUserInterfaceItemIdentifier(itemURL.absoluteString)
-            button.toolTip = itemURL.lastPathComponent
-            button.wantsLayer = true
-            button.layer?.borderWidth = 2
-            button.layer?.borderColor = NSColor.clear.cgColor
-            button.layer?.cornerRadius = 4
-            button.layer?.masksToBounds = true
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.widthAnchor.constraint(equalToConstant: thumbHeight * 1.5).isActive = true
-            button.heightAnchor.constraint(equalToConstant: thumbHeight).isActive = true
-            thumbnailStack.addArrangedSubview(button)
-            thumbnailButtons[itemURL] = button
-
-            if let cached = thumbnailCache[itemURL] {
-                button.image = cached
-            } else {
-                button.image = placeholderImage()
-                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    let thumbSize = self?.thumbHeight ?? 64
-                    guard let thumb = Self.makeThumbnail(url: itemURL, height: thumbSize * 2) else { return }
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.thumbnailButtons[itemURL] === button else { return }
-                        self.thumbnailCache[itemURL] = thumb
-                        button.image = thumb
-                    }
-                }
-            }
-        }
-        layoutBars()
-    }
-
-    private func highlightCurrentThumbnail() {
-        guard let current = model.current else { return }
-        for (itemURL, button) in thumbnailButtons {
-            button.layer?.borderColor = itemURL == current
-                ? NSColor.controlAccentColor.cgColor
-                : NSColor.clear.cgColor
-        }
-        if let button = thumbnailButtons[current] {
-            thumbnailStack.scrollToVisible(button.convert(button.bounds, to: thumbnailStack))
-        }
-    }
-
-    private func placeholderImage() -> NSImage {
-        let image = NSImage(size: NSSize(width: thumbHeight * 1.5, height: thumbHeight))
-        image.lockFocus()
-        NSColor.underPageBackgroundColor.setFill()
-        NSRect(origin: .zero, size: image.size).fill()
-        image.unlockFocus()
-        return image
-    }
-
-    private static func makeThumbnail(url: URL, height: CGFloat) -> NSImage? {
-        let ext = url.pathExtension.lowercased()
-        let isVideo = ViewerModel.videoExtensions.contains(ext)
-        if isVideo {
-            return makeVideoThumbnail(url: url, height: height)
-        }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-              let image = downsampledImage(from: source, height: height) else {
-            // Fallback: try AVFoundation (e.g. a video with unusual extension)
-            return makeVideoThumbnail(url: url, height: height)
-        }
-        return scaledThumbnail(from: image, height: height)
-    }
-
-    /// Decodes straight to thumbnail size instead of decoding the full image and scaling it down.
-    /// Applies EXIF orientation, so rotated photos show upright in the strip.
-    static func downsampledImage(from source: CGImageSource, height: CGFloat) -> CGImage? {
-        // kCGImageSourceThumbnailMaxPixelSize limits the longer side; we want `height` to be the
-        // shorter-or-vertical side, so widen the limit by the aspect ratio (capped for panoramas).
-        var maxPixelSize = height
-        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-           var w = props[kCGImagePropertyPixelWidth] as? CGFloat,
-           var h = props[kCGImagePropertyPixelHeight] as? CGFloat, w > 0, h > 0 {
-            if let orientation = props[kCGImagePropertyOrientation] as? UInt32, (5...8).contains(orientation) {
-                swap(&w, &h)
-            }
-            maxPixelSize = height * min(4, max(1, w / h))
-        }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int(maxPixelSize.rounded(.up)),
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    }
-
-    private static func makeVideoThumbnail(url: URL, height: CGFloat) -> NSImage? {
-        let asset = AVURLAsset(url: url)
-        guard !asset.tracks(withMediaType: .video).isEmpty else { return nil }
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: height * 2, height: height * 2)
-        let time = CMTime(seconds: 1, preferredTimescale: 600)
-        guard let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) else {
-            if let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) {
-                return scaledThumbnail(from: cgImage, height: height)
-            }
-            return nil
-        }
-        return scaledThumbnail(from: cgImage, height: height)
-    }
-
-    private static func scaledThumbnail(from image: CGImage, height: CGFloat) -> NSImage? {
-        let width = CGFloat(image.width)
-        let imgHeight = CGFloat(image.height)
-        guard width > 0, imgHeight > 0 else { return nil }
-        let scale = height / imgHeight
-        let thumbWidth = max(1, width * scale)
-        let thumbHeightPx = max(1, imgHeight * scale)
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(thumbWidth), pixelsHigh: Int(thumbHeightPx), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
-        rep.size = NSSize(width: thumbWidth, height: thumbHeightPx)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSImage(cgImage: image, size: NSSize(width: width, height: imgHeight)).draw(in: NSRect(x: 0, y: 0, width: thumbWidth, height: thumbHeightPx))
-        NSGraphicsContext.restoreGraphicsState()
-        return NSImage(size: NSSize(width: thumbWidth, height: thumbHeightPx), flipped: false) { rect in
-            rep.draw(in: rect)
-            return true
-        }
-    }
-
-    @objc private func thumbnailClicked(_ sender: NSButton) {
-        guard let identifier = sender.identifier?.rawValue,
-              let url = URL(string: identifier),
-              model.items.contains(url) else { return }
-        model.select(url: url)
-    }
-
     @objc func togglePreview(_ sender: Any?) {
         isPreviewVisible.toggle()
         layoutBars()
         if isPreviewVisible {
-            rebuildThumbnailsIfNeeded()
-            highlightCurrentThumbnail()
+            thumbnailStrip.setItems(model.items)
+            thumbnailStrip.setCurrent(model.current)
+            thumbnailStrip.revealCurrent()
         }
     }
 
@@ -2756,7 +2592,7 @@ extension ViewerViewController: NSComboBoxDelegate {
         annotations[url] = nil
         canvas.resetStrokes([])
         updateMarkupHistoryButtons()
-        thumbnailCache[url] = nil
+        thumbnailStrip.invalidate(url)
         toggleMarkup(nil)
         refresh()
     }
@@ -2790,7 +2626,7 @@ extension ViewerViewController: NSComboBoxDelegate {
             return false
         }
         if let editRecord { model.registerEdit(editRecord) }
-        thumbnailCache[url] = nil
+        thumbnailStrip.invalidate(url)
         return true
     }
 

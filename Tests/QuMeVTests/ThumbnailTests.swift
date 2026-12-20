@@ -25,7 +25,7 @@ struct ThumbnailTests {
 
     private func thumb(_ url: URL, height: CGFloat) throws -> CGImage {
         let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
-        return try #require(ViewerViewController.downsampledImage(from: source, height: height))
+        return try #require(ThumbnailProvider.downsampledImage(from: source, height: height))
     }
 
     @Test func landscapeIsDownsampledToRequestedHeight() throws {
