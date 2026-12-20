@@ -114,10 +114,19 @@ NOTARY_PROFILE="notary-profile" \
 
 ```
 Sources/QuMeV/
-  Main.swift       — приложение: AppDelegate, модель, окно просмотрщика, меню, экспорт, настройки
-  Markup.swift     — инструменты разметки, холст аннотаций, рендерер, сплющивание
-  Crop.swift       — оверлей кадрирования
-  L10n.swift       — локализация (RU/EN), окна настроек и справки
+  Main.swift                          — точка входа
+  AppDelegate.swift                   — окна, меню, открытие файлов, недавние
+  ViewerModel.swift                   — список файлов папки, сортировка, листание, слайд-шоу, undo
+  ViewerViewController.swift          — окно просмотрщика: интерфейс, отображение, жесты
+  ViewerViewController+Zoom.swift     — масштаб, лупа, панорамирование
+  ViewerViewController+Editing.swift  — разметка, экспорт, кадрирование
+  ViewerViewController+Files.swift    — инспектор, действия с файлами, контекстное меню, сортировка
+  ImageLoader.swift                   — фоновое декодирование фото и предзагрузка соседних
+  ThumbnailStrip.swift                — лента миниатюр (NSCollectionView) и генерация миниатюр
+  Views.swift                         — вспомогательные view (обработка клавиш, горизонтальная прокрутка)
+  Markup.swift                        — инструменты разметки, холст аннотаций, рендерер, сплющивание
+  Crop.swift                          — оверлей кадрирования
+  L10n.swift                          — локализация (RU/EN), окна настроек и справки
 Tests/QuMeVTests/  — тесты (Swift Testing)
 tools/icon_gen.swift — генератор иконки приложения
 tools/icon_bg.png   — маска силуэтов для фона иконки

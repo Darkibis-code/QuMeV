@@ -5,6 +5,14 @@
 - Preview strip thumbnails are decoded directly at thumbnail size (ImageIO downsampling) instead of
   decoding the full image: faster and far less memory on large photos and RAW; EXIF orientation is
   now applied, so rotated photos show upright in the strip.
+- Photos are decoded in the background and the previous/next photo is prefetched, so navigation
+  no longer blocks on large JPEG/HEIC/RAW files.
+- Preview strip rebuilt on NSCollectionView: only visible thumbnails are created and decoded, so
+  folders with thousands of files stay fast; thumbnails refresh after rotate, crop and markup.
+- Fixed: opening a file through a symlinked path (e.g. /tmp, /var) showed the folder's first file
+  and could open a second window for the same folder.
+- Version and build number come from the latest git tag and commit count (`make_dmg.sh`).
+- CI runs on macOS 15 and macOS 26.
 - `set_default.sh` uses `NSWorkspace.setDefaultApplication` and verifies the result: the old
   LaunchServices call was silently ignored on macOS 26. `revert` cannot be done from a script on
   macOS 26 and now prints manual steps.
