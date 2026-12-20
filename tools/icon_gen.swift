@@ -1,6 +1,20 @@
 import AppKit
 import CoreGraphics
 
+let silhouettePath = URL(fileURLWithPath: CommandLine.arguments.first.map { ($0 as NSString).deletingLastPathComponent } ?? ".")
+    .appendingPathComponent("tools/icon_bg.png").path
+let silhouetteImage: CGImage? = {
+    let candidates = [
+        silhouettePath,
+        URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("tools/icon_bg.png").path,
+    ]
+    for p in candidates {
+        if let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: p) as CFURL, nil),
+           let img = CGImageSourceCreateImageAtIndex(src, 0, nil) { return img }
+    }
+    return nil
+}()
+
 func renderIcon(size: Int) -> CGImage {
     let s = CGFloat(size)
     let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -135,6 +149,24 @@ func renderIcon(size: Int) -> CGImage {
     ctx.addPath(triPath)
     ctx.setFillColor(CGColor(red: 0.10, green: 0.32, blue: 0.62, alpha: 1))
     ctx.fillPath()
+
+    // Silhouette overlay on top of everything so it stays visible
+    if let silhouette = silhouetteImage {
+        ctx.saveGState()
+        ctx.addPath(shape)
+        ctx.clip()
+        let iw = CGFloat(silhouette.width), ih = CGFloat(silhouette.height)
+        let scale = min(rect.width / iw, rect.height / ih) * 1.08
+        let dw = iw * scale, dh = ih * scale
+        let target = CGRect(x: rect.midX - dw / 2, y: rect.midY - dh / 2, width: dw, height: dh)
+        ctx.interpolationQuality = .high
+        ctx.setBlendMode(.normal)
+        ctx.setAlpha(0.72)
+        ctx.draw(silhouette, in: target)
+        ctx.setAlpha(1)
+        ctx.setBlendMode(.normal)
+        ctx.restoreGState()
+    }
 
     return ctx.makeImage()!
 }

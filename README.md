@@ -104,6 +104,7 @@ Sources/QuMeV/
   L10n.swift       — локализация (RU/EN), окна настроек и справки
 Tests/QuMeVTests/  — тесты (Swift Testing)
 tools/icon_gen.swift — генератор иконки приложения
+tools/icon_bg.png   — маска силуэтов для фона иконки
 make_dmg.sh        — сборка .app и DMG
 set_default.sh     — назначение обработчиком изображений по умолчанию
 CHANGELOG.md       — история версий
@@ -120,4 +121,4 @@ Build with `./make_dmg.sh`, run tests with `swift test`.
 
 ## Лицензия
 
-[MIT](LICENSE)
+[MIT](LICENSE) © darkibis
