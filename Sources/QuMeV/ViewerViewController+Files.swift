@@ -171,41 +171,79 @@ extension ViewerViewController {
         view.window?.toggleFullScreen(nil)
     }
 
-    func handleFullScreenMouseMove() {
-        guard fullScreenBarsHidden, let window = view.window, window.styleMask.contains(.fullScreen) else { return }
-        guard eventInsideWindow(window) else { return }
-        setFullScreenBars(hidden: false)
+    /// Mouse moved or scrolled: show the floating controls and hide them again once it rests.
+    func handleMouseActivity() {
+        guard let window = view.window, eventInsideWindow(window) else { return }
+        if chromeHidden {
+            chromeHidden = false
+            layoutBars(animated: true)
+        }
         let token = UUID()
         barsHideToken = token
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-            guard let self, self.barsHideToken == token, let w = self.view.window, w.styleMask.contains(.fullScreen) else { return }
-            self.setFullScreenBars(hidden: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Chrome.autoHideDelay) { [weak self] in
+            guard let self, self.barsHideToken == token else { return }
+            guard self.canAutoHideChrome else {
+                // Busy (pointer over a panel, a field being edited…): look again later.
+                self.handleMouseActivity()
+                return
+            }
+            self.chromeHidden = true
+            self.layoutBars(animated: true)
         }
     }
 
+    /// The controls stay up while there is no photo, for video (its own controls sit right above
+    /// ours), during markup or cropping, while the pointer is over a panel and while typing.
+    var canAutoHideChrome: Bool {
+        guard let window = view.window, window.isKeyWindow || window.styleMask.contains(.fullScreen) else { return false }
+        guard model.url != nil, !model.isVideo, !isMarkupVisible, !isCropping, infoPopover?.isShown != true else { return false }
+        if window.firstResponder is NSText { return false }
+        if intervalCombo.cell?.isHighlighted == true { return false }
+        let mouse = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        for panel in [controlPanel, previewPanel, markupGlass] where panel.isShown {
+            if panel.frame.insetBy(dx: -16, dy: -16).contains(mouse) { return false }
+        }
+        return true
+    }
+
     func eventInsideWindow(_ window: NSWindow) -> Bool {
-        let p = NSEvent.mouseLocation
-        let frame = window.frame
-        return frame.contains(p)
+        window.frame.contains(NSEvent.mouseLocation)
     }
 
-    func setFullScreenBars(hidden: Bool) {
-        fullScreenBarsHidden = hidden
-        layoutBars()
-    }
-
-    func layoutBars() {
-        let previewShown = isPreviewVisible && !fullScreenBarsHidden
-        let markupShown = isMarkupVisible && !fullScreenBarsHidden
-        previewPanel.isHidden = !previewShown
-        previewHeightConstraint.constant = previewShown ? thumbHeight + 8 : 0
-        markupPanel.isHidden = !markupShown
-        markupHeightConstraint.constant = markupShown ? 32 : 0
-        barView.isHidden = fullScreenBarsHidden
-        barHeightConstraint.constant = fullScreenBarsHidden ? 0 : 28
+    func layoutBars(animated: Bool = false) {
+        let barsShown = !chromeHidden
+        controlPanel.setShown(barsShown, animated: animated)
+        previewPanel.setShown(isPreviewVisible && barsShown && model.items.count > 1, animated: animated)
+        markupGlass.setShown(isMarkupVisible, animated: animated)
+        previewToggleButton.state = isPreviewVisible ? .on : .off
+        updateToggleTints()
+        updatePreviewWidth()
+        // Video keeps clear of the floating controls so its own controls are not covered.
+        // root is not flipped, so a panel's top edge above the window bottom is frame.maxY.
+        var inset: CGFloat = 0
+        if model.isVideo {
+            view.layoutSubtreeIfNeeded()
+            inset = controlPanel.frame.maxY + 10
+            if !previewPanel.isHidden { inset += previewPanel.frame.height + 10 }
+        }
+        if playerBottomConstraint.constant != -inset { playerBottomConstraint.constant = -inset }
         view.needsLayout = true
         view.layoutSubtreeIfNeeded()
         applyZoomLayout()
+    }
+
+    /// The strip panel hugs its thumbnails and never gets wider than the window.
+    func updatePreviewWidth() {
+        let cell = (thumbHeight * 1.5).rounded()
+        let count = CGFloat(model.items.count)
+        let content = count * cell + max(0, count - 1) * 6 + 16
+        if previewWidthConstraint.constant != content { previewWidthConstraint.constant = content }
+    }
+
+    func updateToggleTints() {
+        for button in [previewToggleButton, markupToggleButton, loupeButton] {
+            button.refreshToggleTint()
+        }
     }
 
     // MARK: - Sort

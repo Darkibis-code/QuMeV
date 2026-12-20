@@ -319,9 +319,9 @@ final class ThumbnailCellView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.cornerRadius = 4
+        layer?.cornerRadius = 7
         layer?.masksToBounds = true
-        layer?.borderWidth = 2
+        layer?.borderWidth = 2.5
     }
 
     @available(*, unavailable)
@@ -330,7 +330,7 @@ final class ThumbnailCellView: NSView {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        layer?.backgroundColor = NSColor.underPageBackgroundColor.cgColor
+        layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
         layer?.borderColor = isCurrent ? NSColor.controlAccentColor.cgColor : NSColor.clear.cgColor
     }
 }

@@ -86,14 +86,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = ViewerViewController()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "QuMeV"
+        // Seamless title bar: the backdrop runs under it, the photo starts just below.
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = Chrome.backdrop
         window.isRestorable = false
         window.contentViewController = controller
-        window.minSize = NSSize(width: 640, height: 480)
+        window.minSize = ViewerViewController.minimumWindowSize
         window.collectionBehavior = [.managed, .fullScreenPrimary]
         window.tabbingMode = .disallowed
         window.tabbingIdentifier = ""

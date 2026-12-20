@@ -76,6 +76,9 @@ struct ViewerWindowTests {
         #expect(canvas.strokes.count == 1)
         #expect(canvas.strokes.first?.tool == .rectangle)
 
+        // Font controls show only for the text tool, line width only for the others.
+        #expect(vc.markupTextControls.isHidden && !vc.markupWidthControls.isHidden)
+
         // Only the selected tool is highlighted.
         #expect(vc.markupToolButtons[.rectangle]?.isCurrent == true)
         #expect(vc.markupToolButtons.filter { $0.value.isCurrent }.count == 1)
@@ -118,6 +121,8 @@ struct ViewerWindowTests {
         #expect(FileManager.default.fileExists(atPath: shown.path))
         #expect(vc.model.current == shown)
         #expect(vc.fontSizeCombo.frame.width >= 70)
+        vc.selectMarkupTool(.text)
+        #expect(!vc.markupTextControls.isHidden && vc.markupWidthControls.isHidden)
 
         // The largest values fit in their fields next to the arrow button (they used to be clipped).
         for (combo, widest) in [(vc.intervalCombo, "3600"), (vc.fontSizeCombo, "500")] {
@@ -127,5 +132,44 @@ struct ViewerWindowTests {
             #expect(needed <= combo.frame.width, "\(widest) needs \(needed) pt, field is \(combo.frame.width) pt")
             combo.stringValue = saved
         }
+    }
+
+    /// The floating panels stay inside a window at its minimum size: less important buttons are
+    /// dropped, the essential ones stay.
+    @Test func panelsFitTheNarrowestWindow() async throws {
+        let (window, vc, dir) = try await makeViewer(previewVisible: true)
+        defer { window.orderOut(nil); _ = dir }
+        window.setContentSize(ViewerViewController.minimumWindowSize)
+        vc.toggleMarkup(nil)
+        for tool in [MarkupTool.draw, .text] {
+            vc.selectMarkupTool(tool)
+            window.layoutIfNeeded()
+            let bounds = vc.view.bounds
+            for (name, panel) in [("controls", vc.controlPanel), ("strip", vc.previewPanel), ("markup", vc.markupGlass)] {
+                #expect(panel.frame.minX >= 0 && panel.frame.maxX <= bounds.maxX, "\(name) panel \(panel.frame) is outside \(bounds) (\(tool))")
+            }
+            #expect(vc.view.bounds.width == ViewerViewController.minimumWindowSize.width, "the panels must not widen the window (\(tool))")
+            // Every control left in a panel is whole and inside it (nothing squeezed or clipped).
+            for (stack, panel) in [(vc.barView, vc.controlPanel), (vc.markupPanel, vc.markupGlass)] {
+                let shown = stack.arrangedSubviews.filter { !$0.isHidden && !stack.detachedViews.contains($0) }
+                for control in shown {
+                    let frame = control.convert(control.bounds, to: vc.view)
+                    #expect(panel.frame.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(control) at \(frame) sticks out of \(panel.frame) (\(tool))")
+                    #expect(control.frame.width >= control.fittingSize.width - 0.5, "\(control) squeezed to \(control.frame.width) (\(tool))")
+                }
+            }
+            for essential in [vc.prevButton, vc.nextButton, vc.markupToggleButton, vc.deleteButton] {
+                #expect(!vc.barView.detachedViews.contains(essential))
+            }
+            for essential in [vc.doneMarkupButton, vc.colorWell, vc.fontSizeCombo] + vc.markupToolButtons.values.map({ $0 as NSView }) {
+                #expect(!vc.markupPanel.detachedViews.contains(essential))
+            }
+        }
+        // A wide window shows everything again.
+        window.setContentSize(NSSize(width: 1400, height: 800))
+        window.layoutIfNeeded()
+        // (Hidden views, such as the idle slideshow progress, count as detached too.)
+        #expect(vc.barView.detachedViews.filter { !$0.isHidden }.isEmpty)
+        #expect(vc.markupPanel.detachedViews.filter { !$0.isHidden }.isEmpty)
     }
 }

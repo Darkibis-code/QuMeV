@@ -585,7 +585,7 @@ final class MarkupToolButton: NSButton {
     private func applyColors() {
         // CGColors are resolved once, so resolve them in this view's light/dark appearance.
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = (isCurrent ? NSColor.controlAccentColor : NSColor.quaternaryLabelColor).cgColor
+            layer?.backgroundColor = isCurrent ? NSColor.controlAccentColor.cgColor : NSColor.clear.cgColor
         }
         contentTintColor = isCurrent ? .white : .labelColor
     }

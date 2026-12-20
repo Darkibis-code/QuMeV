@@ -7,31 +7,61 @@ import UniformTypeIdentifiers
 extension ViewerViewController {
     // MARK: - Markup
 
+    /// Preset colours of the markup palette; the colour well after them picks any other colour.
+    static let markupPalette: [NSColor] = [.systemRed, .systemYellow, .systemGreen, .systemBlue, .white, .black]
+
     func buildMarkupPanel() {
-        var views: [NSView] = []
+        var tools: [NSView] = []
         for tool in MarkupTool.allCases {
             let button = MarkupToolButton(title: "", target: self, action: #selector(markupToolSelected(_:)))
             button.tag = tool.rawValue
             button.image = NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: tool.label)
+            button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
             button.imagePosition = .imageOnly
             button.translatesAutoresizingMaskIntoConstraints = false
-            button.widthAnchor.constraint(equalToConstant: 34).isActive = true
+            button.widthAnchor.constraint(equalToConstant: 30).isActive = true
             button.heightAnchor.constraint(equalToConstant: 26).isActive = true
             button.toolTip = L10n.t("action.\(tool.localizationKey)")
             button.setAccessibilityLabel(L10n.t("action.\(tool.localizationKey)"))
             markupToolButtons[tool] = button
-            views.append(button)
+            tools.append(button)
         }
-        views.append(NSView())
+
+        colorSwatches = Self.markupPalette.map { ColorSwatchButton(color: $0, target: self, action: #selector(markupSwatchSelected(_:))) }
+        colorWell.target = self
+        colorWell.action = #selector(markupColorChanged(_:))
+        colorWell.colorWellStyle = .minimal
+        colorWell.translatesAutoresizingMaskIntoConstraints = false
+        colorWell.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        colorWell.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        let colors: [NSView] = colorSwatches + [colorWell]
+
+        lineWidthSlider.target = self
+        lineWidthSlider.action = #selector(markupWidthChanged(_:))
+        lineWidthSlider.controlSize = .small
+        lineWidthSlider.translatesAutoresizingMaskIntoConstraints = false
+        lineWidthSlider.widthAnchor.constraint(equalToConstant: 80).isActive = true
+        let thin = NSImageView(image: NSImage(systemSymbolName: "line.diagonal", accessibilityDescription: nil)!)
+        thin.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .ultraLight)
+        thin.contentTintColor = .secondaryLabelColor
+        let thick = NSImageView(image: NSImage(systemSymbolName: "line.diagonal", accessibilityDescription: nil)!)
+        thick.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .black)
+        thick.contentTintColor = .secondaryLabelColor
+        markupWidthControls.setViews([thin, lineWidthSlider, thick], in: .leading)
+        markupWidthControls.spacing = 4
 
         fontPopup.translatesAutoresizingMaskIntoConstraints = false
         fontPopup.target = self
         fontPopup.action = #selector(markupFontChanged(_:))
-        fontPopup.widthAnchor.constraint(equalToConstant: 140).isActive = true
+        fontPopup.controlSize = .small
+        fontPopup.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        fontPopup.widthAnchor.constraint(equalToConstant: 112).isActive = true
         let families = ["System"] + NSFontManager.shared.availableFontFamilies.sorted()
         fontPopup.addItems(withTitles: families)
 
         fontSizeCombo.translatesAutoresizingMaskIntoConstraints = false
+        fontSizeCombo.controlSize = .small
+        fontSizeCombo.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         fontSizeCombo.usesDataSource = false
         fontSizeCombo.completes = false
         fontSizeCombo.addItems(withObjectValues: ["12", "16", "24", "32", "48", "72"])
@@ -42,24 +72,11 @@ extension ViewerViewController {
         fontSizeCombo.setContentCompressionResistancePriority(.required, for: .horizontal)
         // Room for three digits plus the combo box's arrow button.
         fontSizeCombo.widthAnchor.constraint(equalToConstant: 72).isActive = true
-
-        views.append(fontPopup)
-        views.append(fontSizeCombo)
-
-        colorWell.target = self
-        colorWell.action = #selector(markupColorChanged(_:))
-        colorWell.translatesAutoresizingMaskIntoConstraints = false
-        colorWell.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        colorWell.heightAnchor.constraint(equalToConstant: 22).isActive = true
-
-        lineWidthSlider.target = self
-        lineWidthSlider.action = #selector(markupWidthChanged(_:))
-        lineWidthSlider.translatesAutoresizingMaskIntoConstraints = false
-        lineWidthSlider.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        markupTextControls.setViews([fontPopup, fontSizeCombo], in: .leading)
+        markupTextControls.spacing = 6
 
         for button in [undoMarkupButton, redoMarkupButton] {
-            button.isBordered = false
-            button.translatesAutoresizingMaskIntoConstraints = false
+            button.styleAsBarButton(pointSize: 14)
             button.isEnabled = false
         }
         undoMarkupButton.target = self
@@ -69,24 +86,25 @@ extension ViewerViewController {
 
         clearMarkupButton.target = self
         clearMarkupButton.action = #selector(markupClear(_:))
-        clearMarkupButton.bezelStyle = .rounded
+        clearMarkupButton.styleAsBarButton(pointSize: 14)
         doneMarkupButton.target = self
         doneMarkupButton.action = #selector(markupDone(_:))
-        doneMarkupButton.bezelStyle = .rounded
+        doneMarkupButton.styleAsBarButton(pointSize: 18)
+        doneMarkupButton.contentTintColor = .controlAccentColor
 
-        views.append(colorWell)
-        views.append(lineWidthSlider)
-        views.append(undoMarkupButton)
-        views.append(redoMarkupButton)
-        views.append(clearMarkupButton)
-        views.append(doneMarkupButton)
-
-        for view in views {
-            markupPanel.addArrangedSubview(view)
+        // Groups: tools | colours | line width or font | undo, redo | clear, done.
+        let groups: [[NSView]] = [tools, colors, [markupWidthControls, markupTextControls], [undoMarkupButton, redoMarkupButton], [clearMarkupButton, doneMarkupButton]]
+        for (index, group) in groups.enumerated() {
+            if index > 0 { markupPanel.addArrangedSubview(PanelDivider()) }
+            group.forEach { markupPanel.addArrangedSubview($0) }
         }
+        // In a narrow window: undo/redo first (⌘Z / ⇧⌘Z), then the presets (the colour well stays).
+        markupPanel.dropWhenNarrow([undoMarkupButton, redoMarkupButton], priority: 400)
+        markupPanel.dropWhenNarrow(colorSwatches, priority: 300)
 
         colorWell.color = canvas.strokeColor
         canvas.textColor = canvas.strokeColor
+        updateSwatchSelection()
         lineWidthSlider.doubleValue = Double(canvas.lineWidth)
         selectMarkupTool(.draw)
     }
@@ -94,7 +112,7 @@ extension ViewerViewController {
     func selectMarkupTool(_ tool: MarkupTool) {
         canvas.commitInlineText()
         canvas.setActiveTool(tool)
-        loupeButton.state = (tool == .loupe) ? .on : .off
+        loupeButton.state = (tool == .loupe) ? .on : .off; updateToggleTints()
         updateMarkupToolHighlight()
     }
 
@@ -102,6 +120,29 @@ extension ViewerViewController {
         for (tool, button) in markupToolButtons {
             button.isCurrent = tool == canvas.activeTool
         }
+        // Text has no line width and shapes have no font: show only what the tool uses.
+        let showText = canvas.activeTool == .text
+        markupTextControls.isHidden = !showText
+        markupWidthControls.isHidden = showText
+    }
+
+    @objc func markupSwatchSelected(_ sender: ColorSwatchButton) {
+        colorWell.color = sender.swatchColor
+        markupColorChanged(colorWell)
+    }
+
+    /// Rings the preset that matches the current colour (none for a custom colour).
+    func updateSwatchSelection() {
+        let current = colorWell.color.usingColorSpace(.sRGB)
+        for swatch in colorSwatches {
+            let preset = swatch.swatchColor.usingColorSpace(.sRGB)
+            swatch.isCurrent = current != nil && preset != nil && Self.colorsMatch(current!, preset!)
+        }
+    }
+
+    static func colorsMatch(_ a: NSColor, _ b: NSColor) -> Bool {
+        abs(a.redComponent - b.redComponent) < 0.01 && abs(a.greenComponent - b.greenComponent) < 0.01
+            && abs(a.blueComponent - b.blueComponent) < 0.01 && abs(a.alphaComponent - b.alphaComponent) < 0.01
     }
 
     @objc func markupToolSelected(_ sender: NSButton) {
@@ -135,6 +176,7 @@ extension ViewerViewController {
     @objc func markupColorChanged(_ sender: NSColorWell) {
         canvas.strokeColor = sender.color
         canvas.textColor = sender.color
+        updateSwatchSelection()
     }
 
     @objc func markupWidthChanged(_ sender: NSSlider) {
@@ -149,13 +191,13 @@ extension ViewerViewController {
             canvas.isHidden = false
             canvas.setActiveTool(.loupe)
             clickGesture?.isEnabled = false
-            loupeButton.state = .on
+            loupeButton.state = .on; updateToggleTints()
         }
         view.window?.makeFirstResponder(view)
     }
 
     func exitLoupe() {
-        loupeButton.state = .off
+        loupeButton.state = .off; updateToggleTints()
         canvas.setActiveTool(.draw)
         selectMarkupTool(.draw)
         if !isMarkupVisible {
@@ -169,11 +211,12 @@ extension ViewerViewController {
         isMarkupVisible.toggle()
         layoutBars()
         markupToggleButton.state = isMarkupVisible ? .on : .off
+        markupToggleButton.refreshToggleTint()
         canvas.isHidden = !isMarkupVisible
         clickGesture?.isEnabled = !isMarkupVisible && !model.isVideo
         if !isMarkupVisible {
             canvas.setActiveTool(.draw)
-            loupeButton.state = .off
+            loupeButton.state = .off; updateToggleTints()
         }
         view.window?.layoutIfNeeded()
         if isMarkupVisible {

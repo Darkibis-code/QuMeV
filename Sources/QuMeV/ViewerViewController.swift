@@ -7,9 +7,11 @@ import UniformTypeIdentifiers
 // MARK: - View controller
 
 final class ViewerViewController: NSViewController {
+    static let minimumWindowSize = NSSize(width: 640, height: 480)
+
     let model = ViewerModel()
 
-    let mediaContainer = NSView()
+    let mediaContainer = BackdropView()
     let scrollView = NSScrollView()
     let documentView = NSView()
     let imageView = ZoomableImageView()
@@ -45,9 +47,14 @@ final class ViewerViewController: NSViewController {
     var isCropping = false
     var cropTargetURL: URL?
     let cropHint = NSTextField(labelWithString: "")
+    /// Markup palette (tools, colours, text options), floating at the top in `markupGlass`.
     let markupPanel = NSStackView()
-    var markupHeightConstraint: NSLayoutConstraint!
-    var barHeightConstraint: NSLayoutConstraint!
+    let markupGlass = GlassPanel(cornerRadius: 16)
+    /// Font controls in the markup palette, shown only for the text tool.
+    let markupTextControls = NSStackView()
+    var colorSwatches: [ColorSwatchButton] = []
+    /// Line width controls; the text tool shows the font controls in their place.
+    let markupWidthControls = NSStackView()
     var isMarkupVisible = false
     var annotations: [URL: [MarkupStroke]] = [:]
     var markupToolButtons: [MarkupTool: MarkupToolButton] = [:]
@@ -57,8 +64,8 @@ final class ViewerViewController: NSViewController {
     let redoMarkupButton = NSButton(image: NSImage(systemSymbolName: "arrow.uturn.forward", accessibilityDescription: "Redo")!, target: nil, action: nil)
     let fontPopup = NSPopUpButton()
     let fontSizeCombo = NSComboBox()
-    let clearMarkupButton = NSButton(title: "Clear", target: nil, action: nil)
-    let doneMarkupButton = NSButton(title: "Done", target: nil, action: nil)
+    let clearMarkupButton = NSButton(image: NSImage(systemSymbolName: "eraser", accessibilityDescription: "Clear")!, target: nil, action: nil)
+    let doneMarkupButton = NSButton(image: NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Done")!, target: nil, action: nil)
     var languageObserver: NSObjectProtocol?
     var clickGesture: NSClickGestureRecognizer?
     var infoPopover: NSPopover?
@@ -73,11 +80,16 @@ final class ViewerViewController: NSViewController {
     var rotateAccumulated: CGFloat = 0
     weak var playerDoubleClick: NSClickGestureRecognizer?
 
+    /// Main controls, in a glass capsule floating at the bottom of the window.
     let barView = NSStackView()
-    let previewPanel = NSView()
+    let controlPanel = GlassPanel(cornerRadius: 18)
+    /// Thumbnail strip, in a glass panel floating above the controls.
+    let previewPanel = GlassPanel(cornerRadius: 14)
     lazy var thumbnailStrip = ThumbnailStripView(thumbHeight: thumbHeight)
-    var previewHeightConstraint: NSLayoutConstraint!
-    let thumbHeight: CGFloat = 64
+    var previewWidthConstraint: NSLayoutConstraint!
+    var playerBottomConstraint: NSLayoutConstraint!
+    var scrollTopConstraint: NSLayoutConstraint!
+    let thumbHeight: CGFloat = 56
 
     var urlObservation: NSKeyValueObservation?
     var intervalObservation: NSKeyValueObservation?
@@ -90,7 +102,8 @@ final class ViewerViewController: NSViewController {
     var lastRefreshURL: URL?
     var zoomScale: CGFloat = 1
     var fullScreenObservers: [NSObjectProtocol] = []
-    var fullScreenBarsHidden = false
+    /// The floating controls are faded out after the mouse rests (they return when it moves).
+    var chromeHidden = false
     var mouseMoveMonitor: Any?
     var barsHideToken: UUID?
 
@@ -110,8 +123,10 @@ final class ViewerViewController: NSViewController {
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = true
-        scrollView.backgroundColor = .controlBackgroundColor
+        scrollView.backgroundColor = Chrome.backdrop
         scrollView.borderType = .noBorder
+        // Zoom maths uses the clip view's bounds; no automatic title bar insets.
+        scrollView.automaticallyAdjustsContentInsets = false
         documentView.translatesAutoresizingMaskIntoConstraints = true
         documentView.autoresizingMask = []
         documentView.addSubview(imageView)
@@ -159,10 +174,6 @@ final class ViewerViewController: NSViewController {
             self.scrollView.reflectScrolledClipView(clipView)
         }
 
-        for button in [zoomInButton, actualSizeButton, zoomOutButton] {
-            button.isBordered = false
-            button.translatesAutoresizingMaskIntoConstraints = false
-        }
         zoomInButton.target = self
         zoomInButton.action = #selector(zoomIn(_:))
         actualSizeButton.target = self
@@ -187,14 +198,17 @@ final class ViewerViewController: NSViewController {
         self.playerSingleClick = playerClick
         self.playerDoubleClick = playerDoubleClick
 
-        emptyState.bezelStyle = .rounded
+        emptyState.bezelStyle = .push
+        emptyState.controlSize = .large
+        emptyState.image = NSImage(systemSymbolName: "photo.on.rectangle", accessibilityDescription: nil)
+        emptyState.imagePosition = .imageLeading
         emptyState.target = self
         emptyState.action = #selector(openPanel(_:))
         emptyState.translatesAutoresizingMaskIntoConstraints = false
 
-        for button in [prevButton, nextButton, slideshowButton, rotateLeftButton, rotateRightButton, previewToggleButton, deleteButton, zoomInButton, actualSizeButton, zoomOutButton] {
-            button.isBordered = false
-            button.translatesAutoresizingMaskIntoConstraints = false
+        for button in [prevButton, nextButton, slideshowButton, rotateLeftButton, rotateRightButton, previewToggleButton,
+                       deleteButton, zoomInButton, actualSizeButton, zoomOutButton, markupToggleButton, infoButton, loupeButton] {
+            button.styleAsBarButton()
         }
         prevButton.target = self
         prevButton.action = #selector(previous(_:))
@@ -216,12 +230,18 @@ final class ViewerViewController: NSViewController {
         rotateRightButton.isEnabled = false
         previewToggleButton.isEnabled = false
         deleteButton.isEnabled = false
+        previewToggleButton.setButtonType(.toggle)
 
         positionLabel.translatesAutoresizingMaskIntoConstraints = false
+        positionLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        positionLabel.alignment = .center
+        positionLabel.setContentHuggingPriority(.required, for: .horizontal)
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
         nameLabel.lineBreakMode = .byTruncatingMiddle
 
         intervalCombo.translatesAutoresizingMaskIntoConstraints = false
+        intervalCombo.controlSize = .small
+        intervalCombo.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         intervalCombo.usesDataSource = false
         intervalCombo.completes = false
         intervalCombo.intercellSpacing = NSSize(width: 0, height: 6)
@@ -248,17 +268,28 @@ final class ViewerViewController: NSViewController {
         zoomLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         zoomLabel.textColor = .secondaryLabelColor
         zoomLabel.alignment = .right
-        for view in [prevButton, positionLabel, nextButton, rotateLeftButton, rotateRightButton, zoomOutButton, actualSizeButton, zoomInButton, zoomLabel, loupeButton, slideshowProgress, videoTimeLabel, NSView(), nameLabel, NSView(), infoButton, markupToggleButton, intervalCombo, previewToggleButton, deleteButton, slideshowButton] {
-            barView.addArrangedSubview(view)
+        zoomLabel.alignment = .center
+        zoomLabel.setContentHuggingPriority(.required, for: .horizontal)
+        // Groups: navigation | rotation | zoom | slideshow / video | strip, markup, info, delete.
+        let groups: [[NSView]] = [
+            [prevButton, positionLabel, nextButton],
+            [rotateLeftButton, rotateRightButton],
+            [zoomOutButton, zoomLabel, zoomInButton, actualSizeButton, loupeButton],
+            [slideshowButton, intervalCombo, slideshowProgress, videoTimeLabel],
+            [previewToggleButton, markupToggleButton, infoButton, deleteButton],
+        ]
+        for (index, group) in groups.enumerated() {
+            if index > 0 { barView.addArrangedSubview(PanelDivider()) }
+            group.forEach { barView.addArrangedSubview($0) }
         }
+        // In a narrow window the stack drops these first (they have menu items and shortcuts).
+        barView.dropWhenNarrow([loupeButton, actualSizeButton], priority: 400)
+        barView.dropWhenNarrow([rotateLeftButton, rotateRightButton], priority: 300)
         barView.orientation = .horizontal
-        barView.spacing = 12
+        barView.alignment = .centerY
+        barView.spacing = 6
         barView.translatesAutoresizingMaskIntoConstraints = false
-
-        for button in [markupToggleButton, infoButton, loupeButton] {
-            button.isBordered = false
-            button.translatesAutoresizingMaskIntoConstraints = false
-        }
+        barView.setHuggingPriority(.required, for: .horizontal)
         markupToggleButton.target = self
         markupToggleButton.action = #selector(toggleMarkup(_:))
         infoButton.target = self
@@ -273,66 +304,84 @@ final class ViewerViewController: NSViewController {
 
         buildMarkupPanel()
 
-        previewPanel.translatesAutoresizingMaskIntoConstraints = false
-        previewPanel.wantsLayer = true
-        previewPanel.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.6).cgColor
-
         thumbnailStrip.translatesAutoresizingMaskIntoConstraints = false
         thumbnailStrip.onSelect = { [weak self] url in
             self?.model.select(url: url)
         }
 
+        // The photo fills the whole window (also under the transparent title bar); the controls
+        // float over it in glass panels.
         root.addSubview(mediaContainer)
         root.addSubview(previewPanel)
-        root.addSubview(markupPanel)
-        root.addSubview(barView)
+        root.addSubview(markupGlass)
+        root.addSubview(controlPanel)
         mediaContainer.addSubview(scrollView)
         mediaContainer.addSubview(playerView)
         mediaContainer.addSubview(emptyState)
-        previewPanel.addSubview(thumbnailStrip)
+        previewPanel.contentView.addSubview(thumbnailStrip)
+        controlPanel.contentView.addSubview(barView)
+        markupGlass.contentView.addSubview(markupPanel)
 
-        previewHeightConstraint = previewPanel.heightAnchor.constraint(equalToConstant: thumbHeight + 8)
-        previewHeightConstraint.isActive = true
         previewPanel.isHidden = true
+        markupGlass.isHidden = true
 
         markupPanel.translatesAutoresizingMaskIntoConstraints = false
         markupPanel.orientation = .horizontal
-        markupPanel.spacing = 10
-        markupPanel.isHidden = true
-        markupHeightConstraint = markupPanel.heightAnchor.constraint(equalToConstant: 0)
-        markupHeightConstraint.isActive = true
-        barHeightConstraint = barView.heightAnchor.constraint(equalToConstant: 28)
-        barHeightConstraint.isActive = true
+        markupPanel.alignment = .centerY
+        markupPanel.spacing = 6
+
+        playerBottomConstraint = playerView.bottomAnchor.constraint(equalTo: mediaContainer.bottomAnchor)
+        // Thumbnail cells are 1.5 × thumbHeight wide with 6 pt gaps and 8 pt insets on each side.
+        previewWidthConstraint = previewPanel.widthAnchor.constraint(equalToConstant: 200)
+        // Below windowSizeStayPut (500): a long folder must not stretch the window, only fill it.
+        previewWidthConstraint.priority = NSLayoutConstraint.Priority(490)
 
         NSLayoutConstraint.activate([
             mediaContainer.topAnchor.constraint(equalTo: root.topAnchor),
+            mediaContainer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             mediaContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             mediaContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            previewPanel.topAnchor.constraint(equalTo: mediaContainer.bottomAnchor),
-            previewPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            previewPanel.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            markupPanel.topAnchor.constraint(equalTo: previewPanel.bottomAnchor),
-            markupPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            markupPanel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            barView.topAnchor.constraint(equalTo: markupPanel.bottomAnchor),
-            barView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            barView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            barView.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -6),
+
+            controlPanel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            controlPanel.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
+            controlPanel.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 12),
+            controlPanel.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -12),
+            controlPanel.contentView.heightAnchor.constraint(equalToConstant: 40),
+            barView.centerYAnchor.constraint(equalTo: controlPanel.contentView.centerYAnchor),
+            barView.leadingAnchor.constraint(equalTo: controlPanel.contentView.leadingAnchor, constant: 14),
+            barView.trailingAnchor.constraint(equalTo: controlPanel.contentView.trailingAnchor, constant: -14),
+
+            previewPanel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            previewPanel.bottomAnchor.constraint(equalTo: controlPanel.topAnchor, constant: -10),
+            previewPanel.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 12),
+            previewPanel.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -12),
+            previewPanel.heightAnchor.constraint(equalToConstant: thumbHeight + 8),
+            previewWidthConstraint,
+            thumbnailStrip.topAnchor.constraint(equalTo: previewPanel.contentView.topAnchor),
+            thumbnailStrip.bottomAnchor.constraint(equalTo: previewPanel.contentView.bottomAnchor),
+            thumbnailStrip.leadingAnchor.constraint(equalTo: previewPanel.contentView.leadingAnchor),
+            thumbnailStrip.trailingAnchor.constraint(equalTo: previewPanel.contentView.trailingAnchor),
+
+            markupGlass.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            markupGlass.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
+            markupGlass.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 12),
+            markupGlass.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -12),
+            markupGlass.contentView.heightAnchor.constraint(equalToConstant: 38),
+            markupPanel.centerYAnchor.constraint(equalTo: markupGlass.contentView.centerYAnchor),
+            markupPanel.leadingAnchor.constraint(equalTo: markupGlass.contentView.leadingAnchor, constant: 10),
+            markupPanel.trailingAnchor.constraint(equalTo: markupGlass.contentView.trailingAnchor, constant: -10),
+
             // Up to 4 digits (1–3600 s) plus the combo box's arrow button.
             intervalCombo.widthAnchor.constraint(equalToConstant: 80),
 
-            thumbnailStrip.topAnchor.constraint(equalTo: previewPanel.topAnchor),
-            thumbnailStrip.bottomAnchor.constraint(equalTo: previewPanel.bottomAnchor),
-            thumbnailStrip.leadingAnchor.constraint(equalTo: previewPanel.leadingAnchor),
-            thumbnailStrip.trailingAnchor.constraint(equalTo: previewPanel.trailingAnchor),
-
-            scrollView.topAnchor.constraint(equalTo: mediaContainer.topAnchor),
+            // Below the transparent title bar, so the file name stays readable over the backdrop.
+            scrollView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: mediaContainer.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: mediaContainer.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: mediaContainer.trailingAnchor),
 
-            playerView.topAnchor.constraint(equalTo: mediaContainer.topAnchor),
-            playerView.bottomAnchor.constraint(equalTo: mediaContainer.bottomAnchor),
+            playerView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            playerBottomConstraint,
             playerView.leadingAnchor.constraint(equalTo: mediaContainer.leadingAnchor),
             playerView.trailingAnchor.constraint(equalTo: mediaContainer.trailingAnchor),
 
@@ -342,8 +391,6 @@ final class ViewerViewController: NSViewController {
 
         view = root
 
-        mediaContainer.wantsLayer = true
-        mediaContainer.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         mediaContainer.layer?.masksToBounds = true
 
         let contextMenu = NSMenu()
@@ -409,8 +456,8 @@ final class ViewerViewController: NSViewController {
             self?.saveAnnotationsInMemory()
         }
 
-        mouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] event in
-            self?.handleFullScreenMouseMove()
+        mouseMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .scrollWheel]) { [weak self] event in
+            self?.handleMouseActivity()
             return event
         }
         languageObserver = NotificationCenter.default.addObserver(forName: L10n.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -445,9 +492,9 @@ final class ViewerViewController: NSViewController {
         lineWidthSlider.toolTip = L10n.t("action.lineWidth")
         undoMarkupButton.toolTip = L10n.t("action.undo")
         redoMarkupButton.toolTip = L10n.t("action.redo")
-        clearMarkupButton.title = L10n.t("action.clear")
+        clearMarkupButton.setAccessibilityLabel(L10n.t("action.clear"))
         clearMarkupButton.toolTip = L10n.t("action.clear")
-        doneMarkupButton.title = L10n.t("action.done")
+        doneMarkupButton.setAccessibilityLabel(L10n.t("action.done"))
         doneMarkupButton.toolTip = L10n.t("action.done")
         view.window?.title = model.url?.lastPathComponent ?? L10n.t("app.name")
     }
@@ -455,12 +502,13 @@ final class ViewerViewController: NSViewController {
     override func viewDidAppear() {
         super.viewDidAppear()
         view.window?.makeFirstResponder(view)
+        handleMouseActivity()
         if fullScreenObservers.isEmpty, let window = view.window {
             let enter = NotificationCenter.default.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                self?.setFullScreenBars(hidden: true)
+                MainActor.assumeIsolated { self?.layoutBars() }
             }
             let exit = NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                self?.setFullScreenBars(hidden: false)
+                MainActor.assumeIsolated { self?.layoutBars() }
             }
             fullScreenObservers = [enter, exit]
         }
@@ -965,10 +1013,11 @@ extension ViewerViewController: NSComboBoxDelegate {
         }
         if !canZoom && isMarkupVisible {
             isMarkupVisible = false
-            layoutBars()
             markupToggleButton.state = .off
             canvas.isHidden = true
         }
+        // Panels depend on the item kind (video) and count (strip); keep them in step.
+        layoutBars()
         clickGesture?.isEnabled = canZoom && canvas.isHidden
 
         if let url, !model.isVideo {
