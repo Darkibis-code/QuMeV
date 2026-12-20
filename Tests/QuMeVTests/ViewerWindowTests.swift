@@ -118,5 +118,14 @@ struct ViewerWindowTests {
         #expect(FileManager.default.fileExists(atPath: shown.path))
         #expect(vc.model.current == shown)
         #expect(vc.fontSizeCombo.frame.width >= 70)
+
+        // The largest values fit in their fields next to the arrow button (they used to be clipped).
+        for (combo, widest) in [(vc.intervalCombo, "3600"), (vc.fontSizeCombo, "500")] {
+            let saved = combo.stringValue
+            combo.stringValue = widest
+            let needed = try #require(combo.cell).cellSize.width
+            #expect(needed <= combo.frame.width, "\(widest) needs \(needed) pt, field is \(combo.frame.width) pt")
+            combo.stringValue = saved
+        }
     }
 }

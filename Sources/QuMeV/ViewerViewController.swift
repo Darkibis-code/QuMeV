@@ -318,7 +318,8 @@ final class ViewerViewController: NSViewController {
             barView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             barView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             barView.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -6),
-            intervalCombo.widthAnchor.constraint(equalToConstant: 44),
+            // Up to 4 digits (1–3600 s) plus the combo box's arrow button.
+            intervalCombo.widthAnchor.constraint(equalToConstant: 80),
 
             thumbnailStrip.topAnchor.constraint(equalTo: previewPanel.topAnchor),
             thumbnailStrip.bottomAnchor.constraint(equalTo: previewPanel.bottomAnchor),
