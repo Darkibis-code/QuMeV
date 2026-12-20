@@ -1105,11 +1105,14 @@ extension ViewerViewController: NSComboBoxDelegate {
         let items = model.items
         guard items.count > 1 else { return }
         let index = model.index
-        let neighbours = [index + 1, index - 1]
-            .map { (($0 % items.count) + items.count) % items.count }
-            .filter { $0 != index }
-            .map { items[$0] }
-            .filter { !ViewerModel.videoExtensions.contains($0.pathExtension.lowercased()) }
+        // Plain loop: the equivalent map/filter chain is too slow to type-check for Xcode 16.
+        var neighbours: [URL] = []
+        for offset in [1, -1] {
+            let i = (index + offset + items.count) % items.count
+            guard i != index else { continue }
+            let url = items[i]
+            if !ViewerModel.videoExtensions.contains(url.pathExtension.lowercased()) { neighbours.append(url) }
+        }
         imageLoader.prefetch(neighbours)
     }
 }

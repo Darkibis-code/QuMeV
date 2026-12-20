@@ -30,28 +30,19 @@ final class GlassPanel: NSView {
         contentView.translatesAutoresizingMaskIntoConstraints = false
 
         let background: NSView
+        // NSGlassEffectView is in the macOS 26 SDK (Swift 6.2+); older Xcode builds use the material.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *), !Self.useLegacyMaterial {
             let glass = NSGlassEffectView()
             glass.cornerRadius = cornerRadius
             glass.contentView = contentView
             background = glass
         } else {
-            let blur = NSVisualEffectView()
-            blur.material = .popover
-            blur.blendingMode = .withinWindow
-            blur.state = .active
-            blur.wantsLayer = true
-            blur.layer?.cornerRadius = cornerRadius
-            blur.layer?.masksToBounds = true
-            blur.addSubview(contentView)
-            NSLayoutConstraint.activate([
-                contentView.topAnchor.constraint(equalTo: blur.topAnchor),
-                contentView.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
-                contentView.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
-                contentView.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
-            ])
-            background = blur
+            background = Self.makeMaterial(cornerRadius: cornerRadius, content: contentView)
         }
+        #else
+        background = Self.makeMaterial(cornerRadius: cornerRadius, content: contentView)
+        #endif
         background.translatesAutoresizingMaskIntoConstraints = false
         addSubview(background)
         NSLayoutConstraint.activate([
@@ -71,6 +62,25 @@ final class GlassPanel: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Blurred material with rounded corners, for systems (or SDKs) without Liquid Glass.
+    private static func makeMaterial(cornerRadius: CGFloat, content: NSView) -> NSView {
+        let blur = NSVisualEffectView()
+        blur.material = .popover
+        blur.blendingMode = .withinWindow
+        blur.state = .active
+        blur.wantsLayer = true
+        blur.layer?.cornerRadius = cornerRadius
+        blur.layer?.masksToBounds = true
+        blur.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: blur.topAnchor),
+            content.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
+        ])
+        return blur
+    }
 
     /// Fades the panel in or out. A hidden panel does not take clicks.
     func setShown(_ shown: Bool, animated: Bool) {
