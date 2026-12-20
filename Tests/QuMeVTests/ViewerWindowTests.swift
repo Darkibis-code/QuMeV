@@ -103,5 +103,20 @@ struct ViewerWindowTests {
         #expect(canvas.strokes.last?.tool == .text)
         #expect(canvas.strokes.last?.text == "Hello")
         #expect(canvas.strokes.last?.color == .systemBlue)
+
+        // Keys typed into the font size field belong to the field: Backspace must not delete the
+        // photo and the arrow keys must not flip to another one.
+        let shown = try #require(vc.model.current)
+        #expect(window.makeFirstResponder(vc.fontSizeCombo))
+        #expect(window.firstResponder is NSText)
+        for (chars, code) in [("\u{7f}", UInt16(51)), ("\u{f702}", UInt16(123)), (" ", UInt16(49))] {
+            let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                    windowNumber: window.windowNumber, context: nil, characters: chars,
+                                                    charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code))
+            #expect(!vc.handleKey(key), "key \(code) must go to the text field")
+        }
+        #expect(FileManager.default.fileExists(atPath: shown.path))
+        #expect(vc.model.current == shown)
+        #expect(vc.fontSizeCombo.frame.width >= 70)
     }
 }

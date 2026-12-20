@@ -528,6 +528,12 @@ final class ViewerViewController: NSViewController {
             }
             return false
         }
+        // Typing in a text field (font size, slideshow interval, …): every key belongs to the
+        // field. Without this, Backspace in the font size field deleted the photo, and the arrow
+        // keys and Space flipped photos / started the slideshow.
+        if window.firstResponder is NSText {
+            return false
+        }
         if isVideoFullScreen() {
             switch event.keyCode {
             case 123:
@@ -568,8 +574,6 @@ final class ViewerViewController: NSViewController {
             toggleSlideshow(nil)
             return true
         case 51, 117:
-            if intervalCombo.currentEditor() != nil { return false }
-            if canvas.isEditingText { return false }
             deleteCurrent(nil)
             return true
         case 53: // escape

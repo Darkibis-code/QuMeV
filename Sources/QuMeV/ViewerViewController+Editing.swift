@@ -40,7 +40,8 @@ extension ViewerViewController {
         fontSizeCombo.target = self
         fontSizeCombo.action = #selector(markupFontSizeChanged(_:))
         fontSizeCombo.setContentCompressionResistancePriority(.required, for: .horizontal)
-        fontSizeCombo.widthAnchor.constraint(equalToConstant: 48).isActive = true
+        // Room for three digits plus the combo box's arrow button.
+        fontSizeCombo.widthAnchor.constraint(equalToConstant: 72).isActive = true
 
         views.append(fontPopup)
         views.append(fontSizeCombo)
