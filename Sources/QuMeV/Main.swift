@@ -283,7 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 existing.view.window?.makeKeyAndOrderFront(nil)
             } else if controller.model.url == nil && controller.model.items.isEmpty {
                 controller.model.open(url: url)
-            } else if controller.model.currentFolder == url.deletingLastPathComponent() {
+            } else if ViewerModel.isSameLocation(controller.model.currentFolder, url.deletingLastPathComponent()) {
                 controller.model.open(url: url)
             } else {
                 let newController = createViewerWindow()
@@ -295,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func viewerController(forFolder folder: URL) -> ViewerViewController? {
         for wc in windowControllers {
             if let controller = wc.window?.contentViewController as? ViewerViewController,
-               controller.model.currentFolder == folder {
+               ViewerModel.isSameLocation(controller.model.currentFolder, folder) {
                 return controller
             }
         }
@@ -756,9 +756,25 @@ final class ViewerModel: NSObject {
 
         guard !filtered.isEmpty else { return }
         items = filtered
-        index = max(0, filtered.firstIndex(of: url) ?? 0)
+        index = filtered.firstIndex { Self.isSameLocation($0, url) } ?? 0
         self.url = filtered[index]
         loadCurrent()
+    }
+
+    /// Compares file URLs by resolved path: `/var/…` and `/private/var/…`, or a path through a
+    /// symlinked folder, name the same file even though the URLs are not equal.
+    nonisolated static func isSameLocation(_ a: URL?, _ b: URL?) -> Bool {
+        guard let a, let b else { return false }
+        if a == b { return true }
+        return canonicalPath(a) == canonicalPath(b)
+    }
+
+    /// Resolves symlinks in the parent folder, so the result is stable even when the item itself
+    /// no longer exists (resolvingSymlinksInPath leaves paths to missing files untouched).
+    private nonisolated static func canonicalPath(_ url: URL) -> String {
+        let std = url.standardizedFileURL
+        let parent = std.deletingLastPathComponent().resolvingSymlinksInPath()
+        return parent.appendingPathComponent(std.lastPathComponent).path
     }
 
     func advance(_ delta: Int) {
@@ -769,9 +785,9 @@ final class ViewerModel: NSObject {
     }
 
     func select(url: URL) {
-        guard let idx = items.firstIndex(of: url) else { return }
+        guard let idx = items.firstIndex(where: { Self.isSameLocation($0, url) }) else { return }
         index = idx
-        self.url = url
+        self.url = items[idx]
         loadCurrent()
     }
 
