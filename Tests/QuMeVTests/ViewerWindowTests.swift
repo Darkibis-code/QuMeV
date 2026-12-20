@@ -75,5 +75,33 @@ struct ViewerWindowTests {
         target.mouseUp(with: mouse(window, .leftMouseUp, end))
         #expect(canvas.strokes.count == 1)
         #expect(canvas.strokes.first?.tool == .rectangle)
+
+        // Only the selected tool is highlighted.
+        #expect(vc.markupToolButtons[.rectangle]?.isCurrent == true)
+        #expect(vc.markupToolButtons.filter { $0.value.isCurrent }.count == 1)
+
+        // One colour well drives shapes and text.
+        vc.colorWell.color = .systemBlue
+        vc.markupColorChanged(vc.colorWell)
+        #expect(canvas.strokeColor == .systemBlue)
+        #expect(canvas.textColor == .systemBlue)
+
+        // Text: click with the text tool, type, press Return -> the text is added.
+        vc.selectMarkupTool(.text)
+        #expect(vc.markupToolButtons[.text]?.isCurrent == true)
+        let textPoint = canvas.convert(NSPoint(x: canvas.bounds.width * 0.5, y: canvas.bounds.height * 0.2), to: nil)
+        canvas.mouseDown(with: mouse(window, .leftMouseDown, textPoint))
+        #expect(canvas.isEditingText)
+        let field = try #require(canvas.subviews.compactMap { $0 as? MarkupTextField }.first)
+        field.stringValue = "Hello"
+        let returnKey = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                      characters: "\r", charactersIgnoringModifiers: "\r",
+                                                      isARepeat: false, keyCode: 36))
+        #expect(vc.handleKey(returnKey))
+        #expect(!canvas.isEditingText)
+        #expect(canvas.strokes.last?.tool == .text)
+        #expect(canvas.strokes.last?.text == "Hello")
+        #expect(canvas.strokes.last?.color == .systemBlue)
     }
 }

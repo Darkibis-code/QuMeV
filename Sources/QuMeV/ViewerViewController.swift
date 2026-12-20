@@ -50,9 +50,8 @@ final class ViewerViewController: NSViewController {
     var barHeightConstraint: NSLayoutConstraint!
     var isMarkupVisible = false
     var annotations: [URL: [MarkupStroke]] = [:]
-    var markupToolButtons: [MarkupTool: NSButton] = [:]
+    var markupToolButtons: [MarkupTool: MarkupToolButton] = [:]
     let colorWell = NSColorWell()
-    let textColorWell = NSColorWell()
     let lineWidthSlider = NSSlider(value: 3, minValue: 1, maxValue: 20, target: nil, action: nil)
     let undoMarkupButton = NSButton(image: NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: "Undo")!, target: nil, action: nil)
     let redoMarkupButton = NSButton(image: NSImage(systemSymbolName: "arrow.uturn.forward", accessibilityDescription: "Redo")!, target: nil, action: nil)
@@ -440,7 +439,6 @@ final class ViewerViewController: NSViewController {
             button.setAccessibilityLabel(L10n.t("action.\(tool.localizationKey)"))
         }
         colorWell.toolTip = L10n.t("action.color")
-        textColorWell.toolTip = L10n.t("action.textColor")
         fontPopup.toolTip = L10n.t("action.font")
         fontSizeCombo.toolTip = L10n.t("action.fontSize")
         lineWidthSlider.toolTip = L10n.t("action.lineWidth")
@@ -522,6 +520,10 @@ final class ViewerViewController: NSViewController {
         if canvas.isEditingText {
             if event.keyCode == 53 {
                 canvas.cancelInlineText()
+                return true
+            }
+            if event.keyCode == 36 || event.keyCode == 76 { // return / keypad enter: add the text
+                canvas.commitInlineText()
                 return true
             }
             return false

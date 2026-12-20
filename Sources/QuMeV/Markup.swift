@@ -159,7 +159,9 @@ final class MarkupCanvasView: NSView {
     }
     var activeTool: MarkupTool = .draw
     var strokeColor: NSColor = .systemRed
-    var textColor: NSColor = .systemRed
+    var textColor: NSColor = .systemRed {
+        didSet { textField?.textColor = textColor }
+    }
     var lineWidth: CGFloat = 3
     var onChange: (() -> Void)?
 
@@ -552,6 +554,43 @@ final class MarkupCanvasView: NSView {
     }
 }
 
+/// Markup tool button. The selected tool gets an accent-coloured background and a white icon;
+/// a bezel style cannot show this on recent macOS (bezelColor is ignored), so the button is
+/// borderless and draws its background in its layer.
+final class MarkupToolButton: NSButton {
+    var isCurrent = false {
+        didSet {
+            state = isCurrent ? .on : .off
+            applyColors()
+        }
+    }
+
+    convenience init(title: String, target: AnyObject?, action: Selector?) {
+        self.init(frame: .zero)
+        self.title = title
+        self.target = target
+        self.action = action
+        setButtonType(.toggle)
+        isBordered = false
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        applyColors()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    private func applyColors() {
+        // CGColors are resolved once, so resolve them in this view's light/dark appearance.
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = (isCurrent ? NSColor.controlAccentColor : NSColor.quaternaryLabelColor).cgColor
+        }
+        contentTintColor = isCurrent ? .white : .labelColor
+    }
+}
+
 final class MarkupTextField: NSTextField {
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -562,16 +601,20 @@ final class MarkupTextField: NSTextField {
         onTextChanged?()
     }
 
-    override func textDidEndEditing(_ notification: Notification) {
-        super.textDidEndEditing(notification)
-    }
-
-    override func cancelOperation(_ sender: Any?) {
-        onCancel?()
-    }
-
-    override func insertNewline(_ sender: Any?) {
-        onCommit?()
+    // Return and Escape are handled by the field editor (an NSTextView), not by this text field,
+    // so overriding insertNewline/cancelOperation here never ran and Return did not add the text.
+    // The field editor reports its commands to its delegate, which is this text field.
+    @objc func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)):
+            onCommit?()
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            onCancel?()
+            return true
+        default:
+            return false
+        }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

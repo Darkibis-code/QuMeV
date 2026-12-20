@@ -10,9 +10,7 @@ extension ViewerViewController {
     func buildMarkupPanel() {
         var views: [NSView] = []
         for tool in MarkupTool.allCases {
-            let button = NSButton(title: "", target: self, action: #selector(markupToolSelected(_:)))
-            button.setButtonType(.toggle)
-            button.bezelStyle = .texturedRounded
+            let button = MarkupToolButton(title: "", target: self, action: #selector(markupToolSelected(_:)))
             button.tag = tool.rawValue
             button.image = NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: tool.label)
             button.imagePosition = .imageOnly
@@ -53,12 +51,6 @@ extension ViewerViewController {
         colorWell.widthAnchor.constraint(equalToConstant: 32).isActive = true
         colorWell.heightAnchor.constraint(equalToConstant: 22).isActive = true
 
-        textColorWell.target = self
-        textColorWell.action = #selector(markupTextColorChanged(_:))
-        textColorWell.translatesAutoresizingMaskIntoConstraints = false
-        textColorWell.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        textColorWell.heightAnchor.constraint(equalToConstant: 22).isActive = true
-
         lineWidthSlider.target = self
         lineWidthSlider.action = #selector(markupWidthChanged(_:))
         lineWidthSlider.translatesAutoresizingMaskIntoConstraints = false
@@ -82,7 +74,6 @@ extension ViewerViewController {
         doneMarkupButton.bezelStyle = .rounded
 
         views.append(colorWell)
-        views.append(textColorWell)
         views.append(lineWidthSlider)
         views.append(undoMarkupButton)
         views.append(redoMarkupButton)
@@ -94,19 +85,21 @@ extension ViewerViewController {
         }
 
         colorWell.color = canvas.strokeColor
-        textColorWell.color = canvas.textColor
+        canvas.textColor = canvas.strokeColor
         lineWidthSlider.doubleValue = Double(canvas.lineWidth)
         selectMarkupTool(.draw)
     }
 
     func selectMarkupTool(_ tool: MarkupTool) {
+        canvas.commitInlineText()
         canvas.setActiveTool(tool)
         loupeButton.state = (tool == .loupe) ? .on : .off
-        for (t, button) in markupToolButtons {
-            let selected = t == tool
-            button.state = selected ? .on : .off
-            button.bezelColor = selected ? .controlAccentColor : nil
-            button.contentTintColor = selected ? .white : .labelColor
+        updateMarkupToolHighlight()
+    }
+
+    func updateMarkupToolHighlight() {
+        for (tool, button) in markupToolButtons {
+            button.isCurrent = tool == canvas.activeTool
         }
     }
 
@@ -137,11 +130,9 @@ extension ViewerViewController {
         canvas.textPointSize = CGFloat(size)
     }
 
+    /// One colour for both shapes and text.
     @objc func markupColorChanged(_ sender: NSColorWell) {
         canvas.strokeColor = sender.color
-    }
-
-    @objc func markupTextColorChanged(_ sender: NSColorWell) {
         canvas.textColor = sender.color
     }
 
@@ -227,6 +218,8 @@ extension ViewerViewController {
     }
 
     @objc func markupDone(_ sender: Any?) {
+        // Text still being typed is part of the markup: commit it before flattening.
+        canvas.commitInlineText()
         let strokes = canvas.strokes
         guard let url = model.url, let image = currentImage else { return }
         guard !strokes.isEmpty else {
