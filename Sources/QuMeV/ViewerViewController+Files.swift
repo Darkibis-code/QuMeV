@@ -174,6 +174,8 @@ extension ViewerViewController {
     /// Mouse moved or scrolled: show the floating controls and hide them again once it rests.
     func handleMouseActivity() {
         guard let window = view.window, eventInsideWindow(window) else { return }
+        // In a window the panels have their own space and stay put.
+        guard window.styleMask.contains(.fullScreen) || chromeHidden else { return }
         if chromeHidden {
             chromeHidden = false
             layoutBars(animated: true)
@@ -192,10 +194,11 @@ extension ViewerViewController {
         }
     }
 
-    /// The controls stay up while there is no photo, for video (its own controls sit right above
-    /// ours), during markup or cropping, while the pointer is over a panel and while typing.
+    /// Only in full screen (in a window the panels take their own space and cover nothing). They
+    /// stay up while there is no photo, for video, during markup or cropping, while the pointer is
+    /// over a panel and while typing.
     var canAutoHideChrome: Bool {
-        guard let window = view.window, window.isKeyWindow || window.styleMask.contains(.fullScreen) else { return false }
+        guard let window = view.window, window.styleMask.contains(.fullScreen) else { return false }
         guard model.url != nil, !model.isVideo, !isMarkupVisible, !isCropping, infoPopover?.isShown != true else { return false }
         if window.firstResponder is NSText { return false }
         if intervalCombo.cell?.isHighlighted == true { return false }
@@ -218,15 +221,16 @@ extension ViewerViewController {
         previewToggleButton.state = isPreviewVisible ? .on : .off
         updateToggleTints()
         updatePreviewWidth()
-        // Video keeps clear of the floating controls so its own controls are not covered.
-        // root is not flipped, so a panel's top edge above the window bottom is frame.maxY.
-        var inset: CGFloat = 0
-        if model.isVideo {
-            view.layoutSubtreeIfNeeded()
-            inset = controlPanel.frame.maxY + 10
-            if !previewPanel.isHidden { inset += previewPanel.frame.height + 10 }
+        // The photo or video takes the space between the panels, never the space under them.
+        let margin = Self.panelMargin
+        var bottom: CGFloat = 0
+        if barsShown {
+            bottom = margin + Self.controlPanelHeight + margin
+            if isPreviewVisible && model.items.count > 1 { bottom += thumbHeight + 8 + margin }
         }
-        if playerBottomConstraint.constant != -inset { playerBottomConstraint.constant = -inset }
+        let top: CGFloat = isMarkupVisible ? margin + Self.markupPanelHeight + margin : 0
+        for constraint in mediaBottomConstraints where constraint.constant != -bottom { constraint.constant = -bottom }
+        for constraint in mediaTopConstraints where constraint.constant != top { constraint.constant = top }
         view.needsLayout = true
         view.layoutSubtreeIfNeeded()
         applyZoomLayout()

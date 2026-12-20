@@ -87,8 +87,14 @@ final class ViewerViewController: NSViewController {
     let previewPanel = GlassPanel(cornerRadius: 14)
     lazy var thumbnailStrip = ThumbnailStripView(thumbHeight: thumbHeight)
     var previewWidthConstraint: NSLayoutConstraint!
-    var playerBottomConstraint: NSLayoutConstraint!
-    var scrollTopConstraint: NSLayoutConstraint!
+    /// Top and bottom edges of the photo/video area: it ends where the panels begin, so they
+    /// never cover the picture. [scroll view, player view].
+    var mediaTopConstraints: [NSLayoutConstraint] = []
+    var mediaBottomConstraints: [NSLayoutConstraint] = []
+    static let controlPanelHeight: CGFloat = 40
+    static let markupPanelHeight: CGFloat = 38
+    /// Space between the window edge, the panels and the photo.
+    static let panelMargin: CGFloat = 10
     let thumbHeight: CGFloat = 56
 
     var urlObservation: NSKeyValueObservation?
@@ -330,7 +336,8 @@ final class ViewerViewController: NSViewController {
         markupPanel.alignment = .centerY
         markupPanel.spacing = 6
 
-        playerBottomConstraint = playerView.bottomAnchor.constraint(equalTo: mediaContainer.bottomAnchor)
+        mediaTopConstraints = [scrollView, playerView].map { $0.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor) }
+        mediaBottomConstraints = [scrollView, playerView].map { $0.bottomAnchor.constraint(equalTo: mediaContainer.bottomAnchor) }
         // Thumbnail cells are 1.5 × thumbHeight wide with 6 pt gaps and 8 pt insets on each side.
         previewWidthConstraint = previewPanel.widthAnchor.constraint(equalToConstant: 200)
         // Below windowSizeStayPut (500): a long folder must not stretch the window, only fill it.
@@ -343,16 +350,16 @@ final class ViewerViewController: NSViewController {
             mediaContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
 
             controlPanel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            controlPanel.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
+            controlPanel.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Self.panelMargin),
             controlPanel.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 12),
             controlPanel.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -12),
-            controlPanel.contentView.heightAnchor.constraint(equalToConstant: 40),
+            controlPanel.contentView.heightAnchor.constraint(equalToConstant: Self.controlPanelHeight),
             barView.centerYAnchor.constraint(equalTo: controlPanel.contentView.centerYAnchor),
             barView.leadingAnchor.constraint(equalTo: controlPanel.contentView.leadingAnchor, constant: 14),
             barView.trailingAnchor.constraint(equalTo: controlPanel.contentView.trailingAnchor, constant: -14),
 
             previewPanel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            previewPanel.bottomAnchor.constraint(equalTo: controlPanel.topAnchor, constant: -10),
+            previewPanel.bottomAnchor.constraint(equalTo: controlPanel.topAnchor, constant: -Self.panelMargin),
             previewPanel.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 12),
             previewPanel.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -12),
             previewPanel.heightAnchor.constraint(equalToConstant: thumbHeight + 8),
@@ -363,10 +370,10 @@ final class ViewerViewController: NSViewController {
             thumbnailStrip.trailingAnchor.constraint(equalTo: previewPanel.contentView.trailingAnchor),
 
             markupGlass.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            markupGlass.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
+            markupGlass.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: Self.panelMargin),
             markupGlass.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 12),
             markupGlass.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -12),
-            markupGlass.contentView.heightAnchor.constraint(equalToConstant: 38),
+            markupGlass.contentView.heightAnchor.constraint(equalToConstant: Self.markupPanelHeight),
             markupPanel.centerYAnchor.constraint(equalTo: markupGlass.contentView.centerYAnchor),
             markupPanel.leadingAnchor.constraint(equalTo: markupGlass.contentView.leadingAnchor, constant: 10),
             markupPanel.trailingAnchor.constraint(equalTo: markupGlass.contentView.trailingAnchor, constant: -10),
@@ -375,13 +382,13 @@ final class ViewerViewController: NSViewController {
             intervalCombo.widthAnchor.constraint(equalToConstant: 80),
 
             // Below the transparent title bar, so the file name stays readable over the backdrop.
-            scrollView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: mediaContainer.bottomAnchor),
+            mediaTopConstraints[0],
+            mediaBottomConstraints[0],
             scrollView.leadingAnchor.constraint(equalTo: mediaContainer.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: mediaContainer.trailingAnchor),
 
-            playerView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
-            playerBottomConstraint,
+            mediaTopConstraints[1],
+            mediaBottomConstraints[1],
             playerView.leadingAnchor.constraint(equalTo: mediaContainer.leadingAnchor),
             playerView.trailingAnchor.constraint(equalTo: mediaContainer.trailingAnchor),
 
@@ -505,10 +512,15 @@ final class ViewerViewController: NSViewController {
         handleMouseActivity()
         if fullScreenObservers.isEmpty, let window = view.window {
             let enter = NotificationCenter.default.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.layoutBars() }
+                MainActor.assumeIsolated { self?.handleMouseActivity() }
             }
             let exit = NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.layoutBars() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.barsHideToken = nil
+                    self.chromeHidden = false
+                    self.layoutBars()
+                }
             }
             fullScreenObservers = [enter, exit]
         }

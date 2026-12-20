@@ -172,4 +172,33 @@ struct ViewerWindowTests {
         #expect(vc.barView.detachedViews.filter { !$0.isHidden }.isEmpty)
         #expect(vc.markupPanel.detachedViews.filter { !$0.isHidden }.isEmpty)
     }
+
+    /// The photo lies between the panels: the strip, the controls and the markup palette never
+    /// cover it, and it grows back when they go away.
+    @Test func panelsDoNotCoverThePhoto() async throws {
+        let (window, vc, dir) = try await makeViewer(previewVisible: true)
+        defer { window.orderOut(nil); _ = dir }
+
+        func photoArea() -> NSRect { vc.scrollView.convert(vc.scrollView.bounds, to: vc.view) }
+        func check(_ label: String) {
+            window.layoutIfNeeded()
+            let photo = photoArea()
+            #expect(vc.imageView.convert(vc.imageView.bounds, to: vc.view).height <= photo.height + 0.5, "\(label): photo taller than its area")
+            for (name, panel) in [("controls", vc.controlPanel), ("strip", vc.previewPanel), ("markup", vc.markupGlass)] where !panel.isHidden {
+                #expect(!panel.frame.intersects(photo), "\(label): \(name) \(panel.frame) covers the photo area \(photo)")
+            }
+        }
+
+        check("strip shown")
+        let withStrip = photoArea().height
+        vc.togglePreview(nil)
+        check("strip hidden")
+        #expect(photoArea().height > withStrip, "hiding the strip gives the photo more room")
+        vc.togglePreview(nil)
+        vc.toggleMarkup(nil)
+        check("markup")
+        vc.toggleMarkup(nil)
+        // In a window the panels do not hide on their own.
+        #expect(!vc.canAutoHideChrome)
+    }
 }

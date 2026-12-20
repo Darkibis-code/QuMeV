@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- New look: the photo fills the window under a seamless title bar; the controls float over it in
-  glass panels (Liquid Glass on macOS 26, a blurred material before) and fade out after 2.5 s
-  without mouse movement (not for video, markup, cropping, or while the pointer is over a panel).
-  The backdrop follows light/dark mode.
+- New look: seamless title bar, controls in glass panels (Liquid Glass on macOS 26, a blurred
+  material before), backdrop that follows light/dark mode. The photo takes the space between the
+  panels and is never covered by them. In full screen the panels fade out after 2.5 s without
+  mouse movement and the photo takes the whole screen.
 - The thumbnail strip floats above the controls and is only as wide as its thumbnails.
 - Markup palette at the top: preset colour chips plus a colour well, line width only for shapes
   and font controls only for text, icon buttons for Clear and Save.
