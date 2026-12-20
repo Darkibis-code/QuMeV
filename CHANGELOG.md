@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2 — 2026-12-20
 
 - New look: seamless title bar, controls in glass panels (Liquid Glass on macOS 26, a blurred
   material before), backdrop that follows light/dark mode. The photo takes the space between the
@@ -18,9 +18,15 @@
   no longer blocks on large JPEG/HEIC/RAW files.
 - Preview strip rebuilt on NSCollectionView: only visible thumbnails are created and decoded, so
   folders with thousands of files stay fast; thumbnails refresh after rotate, crop and markup.
+- Markup: one colour for shapes and text (there were two colour wells), the selected tool is
+  highlighted, Return finishes the text being typed.
+- Fixed: Backspace/Delete while editing the font size or slideshow interval moved the photo to
+  the Trash. The font size and interval fields are wide enough for their values.
 - Fixed: opening a file through a symlinked path (e.g. /tmp, /var) showed the folder's first file
   and could open a second window for the same folder.
 - Version and build number come from the latest git tag and commit count (`make_dmg.sh`).
+- `make_dmg.sh` builds a universal binary with only the Command Line Tools (each architecture
+  separately, joined with `lipo`).
 - CI runs on macOS 15 and macOS 26.
 - `set_default.sh` uses `NSWorkspace.setDefaultApplication` and verifies the result: the old
   LaunchServices call was silently ignored on macOS 26. `revert` cannot be done from a script on

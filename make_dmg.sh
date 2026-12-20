@@ -38,18 +38,23 @@ NOTARY_PROFILE="${NOTARY_PROFILE:-}"
 rm -rf dist
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
-# Universal binary (arm64 + x86_64). Falls back to the host architecture on failure.
+# Universal binary (arm64 + x86_64). `--arch a --arch b` needs Xcode's xcbuild; with only the
+# Command Line Tools, build each architecture separately and join them with lipo. Falls back to
+# the host architecture if neither works.
 echo "Building universal release binary..."
-if ! swift build -c release --arch arm64 --arch x86_64 >/dev/null 2>&1; then
+UNIVERSAL_BIN=".build/out/Products/Release/$APP_NAME"
+ARM_BIN=".build/arm64-apple-macosx/release/$APP_NAME"
+X86_BIN=".build/x86_64-apple-macosx/release/$APP_NAME"
+is_universal() { lipo -info "$1" 2>/dev/null | grep -q x86_64 && lipo -info "$1" 2>/dev/null | grep -q arm64; }
+if swift build -c release --arch arm64 --arch x86_64 >/dev/null 2>&1 && is_universal "$UNIVERSAL_BIN"; then
+    cp "$UNIVERSAL_BIN" "$APP_DIR/Contents/MacOS/"
+elif swift build -c release --triple arm64-apple-macosx13.0 >/dev/null 2>&1 \
+    && swift build -c release --triple x86_64-apple-macosx13.0 >/dev/null 2>&1; then
+    lipo -create "$ARM_BIN" "$X86_BIN" -output "$APP_DIR/Contents/MacOS/$APP_NAME"
+else
     echo "Universal build unavailable, building for host arch only."
     swift build -c release >/dev/null
-fi
-UNIVERSAL_BIN=".build/out/Products/Release/$APP_NAME"
-NATIVE_BIN=".build/release/$APP_NAME"
-if [[ -f "$UNIVERSAL_BIN" ]] && lipo -info "$UNIVERSAL_BIN" 2>/dev/null | grep -q "x86_64" && lipo -info "$UNIVERSAL_BIN" 2>/dev/null | grep -q "arm64"; then
-    cp "$UNIVERSAL_BIN" "$APP_DIR/Contents/MacOS/"
-else
-    cp "$NATIVE_BIN" "$APP_DIR/Contents/MacOS/"
+    cp ".build/release/$APP_NAME" "$APP_DIR/Contents/MacOS/"
 fi
 echo "Binary: $(lipo -info "$APP_DIR/Contents/MacOS/$APP_NAME" 2>/dev/null || file "$APP_DIR/Contents/MacOS/$APP_NAME")"
 
