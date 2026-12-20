@@ -209,12 +209,14 @@ final class ThumbnailStripView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// Shows `items`, reloading only when the list actually changed.
-    func setItems(_ newItems: [URL]) {
-        guard newItems != items else { return }
+    /// Shows `items`, reloading only when the list actually changed. Returns whether it changed.
+    @discardableResult
+    func setItems(_ newItems: [URL]) -> Bool {
+        guard newItems != items else { return false }
         items = newItems
         collectionView.reloadData()
         applyCurrent(scroll: true)
+        return true
     }
 
     /// Highlights `url` and scrolls it into view.

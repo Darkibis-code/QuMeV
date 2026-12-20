@@ -1000,7 +1000,11 @@ extension ViewerViewController: NSComboBoxDelegate {
         } else {
             updateSlideshowProgressUI()
         }
-        thumbnailStrip.setItems(model.items)
+        if thumbnailStrip.setItems(model.items) {
+            // The bars' visibility is applied here on the first load of a folder (the panels start
+            // hidden), as the previous strip implementation did.
+            layoutBars()
+        }
         thumbnailStrip.setCurrent(model.current)
     }
 

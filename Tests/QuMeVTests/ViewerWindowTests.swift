@@ -1,0 +1,79 @@
+import Testing
+import AppKit
+@testable import QuMeV
+
+/// Drives a real viewer window: layout of the bars, and markup routed through hit-testing.
+@Suite("Viewer window", .serialized)
+@MainActor
+struct ViewerWindowTests {
+    private func makeViewer(previewVisible: Bool = true) async throws -> (NSWindow, ViewerViewController, TempFolder) {
+        let dir = try TempFolder()
+        let file = try dir.jpeg("photo.jpg")
+        try dir.jpeg("second.jpg")
+        let controller = ViewerViewController()
+        controller.isPreviewVisible = previewVisible
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.contentViewController = controller
+        window.orderFront(nil)
+        controller.model.open(url: file)
+        for _ in 0..<100 where controller.currentImage == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        window.layoutIfNeeded()
+        return (window, controller, dir)
+    }
+
+    /// The view that a click at the centre of `view` reaches.
+    private func hitView(_ window: NSWindow, _ point: NSPoint) -> NSView? {
+        // The window's frame view has no superview, so its hitTest takes window coordinates.
+        window.contentView?.superview?.hitTest(point)
+    }
+
+    private func center(_ view: NSView) -> NSPoint {
+        view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+    }
+
+    private func mouse(_ window: NSWindow, _ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+    @Test func barsAndMarkupInAViewerWindow() async throws {
+        let (window, vc, dir) = try await makeViewer(previewVisible: true)
+        defer { window.orderOut(nil); _ = dir }
+
+        // The strip is visible right after opening (it used to need two clicks to appear).
+        #expect(!vc.previewPanel.isHidden)
+        #expect(vc.previewPanel.frame.height > 0)
+        #expect(vc.thumbnailStrip.materializedCellCount == 2)
+        vc.togglePreview(nil)
+        #expect(vc.previewPanel.isHidden)
+        vc.togglePreview(nil)
+        #expect(!vc.previewPanel.isHidden)
+
+        // Markup: a click on a tool reaches its button and selects it; dragging on the photo draws.
+        vc.toggleMarkup(nil)
+        window.layoutIfNeeded()
+        #expect(!vc.markupPanel.isHidden)
+        let rectangle = try #require(vc.markupToolButtons[.rectangle])
+        let hitButton = hitView(window, center(rectangle))
+        #expect(hitButton === rectangle, "a click on the tool must reach its button")
+        // Send the button's own action rather than performClick: performClick pumps the event loop,
+        // which stops the test runner's main run loop and ends the process early.
+        let action = try #require(rectangle.action)
+        #expect(NSApp.sendAction(action, to: rectangle.target, from: rectangle))
+        #expect(vc.canvas.activeTool == .rectangle)
+
+        let canvas = vc.canvas
+        let start = canvas.convert(NSPoint(x: canvas.bounds.width * 0.3, y: canvas.bounds.height * 0.3), to: nil)
+        let end = canvas.convert(NSPoint(x: canvas.bounds.width * 0.6, y: canvas.bounds.height * 0.6), to: nil)
+        let target = try #require(hitView(window, start))
+        #expect(target === canvas, "a click on the photo must reach the markup canvas")
+        target.mouseDown(with: mouse(window, .leftMouseDown, start))
+        target.mouseDragged(with: mouse(window, .leftMouseDragged, end))
+        target.mouseUp(with: mouse(window, .leftMouseUp, end))
+        #expect(canvas.strokes.count == 1)
+        #expect(canvas.strokes.first?.tool == .rectangle)
+    }
+}
