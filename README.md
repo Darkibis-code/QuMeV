@@ -41,7 +41,7 @@
 
 ## Установка
 
-Готовый пакет: скачайте `QuMeV-1.1.dmg` со страницы [Releases](../../releases), откройте и перетащите `QuMeV` в `Applications`.
+Готовый пакет: скачайте `QuMeV-<версия>.dmg` со страницы [Releases](../../releases), откройте и перетащите `QuMeV` в `Applications`.
 
 > Сборка подписана ad-hoc (без Developer ID) и не нотаризована, поэтому macOS её блокирует:
 >
@@ -65,7 +65,7 @@
 ```sh
 swift run -c release                          # запустить
 swift test                                    # тесты (нужен Xcode, см. ниже)
-./make_dmg.sh                                 # собрать dist/QuMeV-1.1.dmg (universal)
+./make_dmg.sh                                 # собрать dist/QuMeV-<версия>.dmg (universal)
 ```
 
 `swift test` с одними Command Line Tools падает с ошибкой `no such module 'Testing'`. Если Xcode не установлен, тесты можно запустить, явно указав пути к фреймворку:
@@ -75,6 +75,8 @@ F=/Library/Developer/CommandLineTools/Library/Developer/Frameworks
 L=/Library/Developer/CommandLineTools/Library/Developer/usr/lib
 swift test -Xswiftc -F$F -Xlinker -F$F -Xlinker -rpath -Xlinker $F -Xlinker -rpath -Xlinker $L
 ```
+
+Версия берётся из последнего git-тега вида `v1.2`. Номер сборки (`CFBundleVersion`) равен числу коммитов. На коммите с тегом получится `QuMeV-1.2.dmg`, на более позднем, например, `QuMeV-1.2-3-gabc1234.dmg`. Чтобы задать версию вручную: `VERSION=1.3 ./make_dmg.sh`. Новый релиз: `git tag v1.3 && ./make_dmg.sh`.
 
 Подписанная и нотаризованная сборка:
 

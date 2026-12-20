@@ -4,9 +4,29 @@ cd "$(dirname "$0")"
 
 APP_NAME="QuMeV"
 BUNDLE_ID="com.ibis.qumev"
-VERSION="1.1"
+# Version comes from the latest git tag (v1.2 -> 1.2); override with VERSION=1.2 ./make_dmg.sh.
+#   VERSION     CFBundleShortVersionString, numeric (from the tag)
+#   BUILD       CFBundleVersion, increasing build number (commit count)
+#   DMG_LABEL   DMG file name: the version on a tagged commit, otherwise e.g. 1.2-3-gabc1234
+if [[ -z "${VERSION:-}" ]]; then
+    TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
+    if [[ -z "$TAG" ]]; then
+        echo "No v* git tag found; set VERSION explicitly (e.g. VERSION=1.2 ./make_dmg.sh)." >&2
+        exit 1
+    fi
+    VERSION="${TAG#v}"
+    DMG_LABEL="$(git describe --tags --match 'v[0-9]*' 2>/dev/null)"
+    DMG_LABEL="${DMG_LABEL#v}"
+else
+    DMG_LABEL="$VERSION"
+fi
+if [[ ! "$VERSION" =~ '^[0-9]+(\.[0-9]+){0,2}$' ]]; then
+    echo "Version '$VERSION' is not numeric (expected e.g. 1.2 or 1.2.3)." >&2
+    exit 1
+fi
+BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 APP_DIR="dist/$APP_NAME.app"
-DMG_PATH="dist/$APP_NAME-$VERSION.dmg"
+DMG_PATH="dist/$APP_NAME-$DMG_LABEL.dmg"
 
 # Signing configuration (optional, for distribution):
 #   CODE_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
@@ -41,7 +61,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>$APP_NAME</string>
     <key>CFBundleDisplayName</key><string>$APP_NAME</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
-    <key>CFBundleVersion</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleExecutable</key><string>$APP_NAME</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -122,4 +142,4 @@ if [[ -n "$NOTARY_PROFILE" && -n "$CODE_SIGN_IDENTITY" ]]; then
     echo "Notarization complete."
 fi
 
-echo "Done: $DMG_PATH (version $VERSION)"
+echo "Done: $DMG_PATH (version $VERSION, build $BUILD)"

@@ -7,12 +7,22 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15: oldest runner still supported; macos-26: the system the app is used on.
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Tags are needed: make_dmg.sh takes the version from the latest v* tag.
+          fetch-depth: 0
 
-      - name: Show Swift version
-        run: swift --version
+      - name: Show toolchain
+        run: |
+          sw_vers
+          swift --version
 
       - name: Build
         run: swift build -c release
@@ -21,9 +31,11 @@ jobs:
         run: swift test
 
       - name: Build DMG
+        if: matrix.os == 'macos-26'
         run: ./make_dmg.sh
 
       - name: Upload DMG
+        if: matrix.os == 'macos-26'
         uses: actions/upload-artifact@v4
         with:
           name: QuMeV-dmg
