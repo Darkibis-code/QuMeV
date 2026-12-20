@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Preview strip thumbnails are decoded directly at thumbnail size (ImageIO downsampling) instead of
+  decoding the full image: faster and far less memory on large photos and RAW; EXIF orientation is
+  now applied, so rotated photos show upright in the strip.
+- `set_default.sh` uses `NSWorkspace.setDefaultApplication` and verifies the result: the old
+  LaunchServices call was silently ignored on macOS 26. `revert` cannot be done from a script on
+  macOS 26 and now prints manual steps.
+
 ## 1.1 — 2026-12-19
 
 ### Editing

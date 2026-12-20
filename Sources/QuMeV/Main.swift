@@ -2389,12 +2389,35 @@ extension ViewerViewController: NSComboBoxDelegate {
         if isVideo {
             return makeVideoThumbnail(url: url, height: height)
         }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary) else {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let image = downsampledImage(from: source, height: height) else {
             // Fallback: try AVFoundation (e.g. a video with unusual extension)
             return makeVideoThumbnail(url: url, height: height)
         }
         return scaledThumbnail(from: image, height: height)
+    }
+
+    /// Decodes straight to thumbnail size instead of decoding the full image and scaling it down.
+    /// Applies EXIF orientation, so rotated photos show upright in the strip.
+    static func downsampledImage(from source: CGImageSource, height: CGFloat) -> CGImage? {
+        // kCGImageSourceThumbnailMaxPixelSize limits the longer side; we want `height` to be the
+        // shorter-or-vertical side, so widen the limit by the aspect ratio (capped for panoramas).
+        var maxPixelSize = height
+        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           var w = props[kCGImagePropertyPixelWidth] as? CGFloat,
+           var h = props[kCGImagePropertyPixelHeight] as? CGFloat, w > 0, h > 0 {
+            if let orientation = props[kCGImagePropertyOrientation] as? UInt32, (5...8).contains(orientation) {
+                swap(&w, &h)
+            }
+            maxPixelSize = height * min(4, max(1, w / h))
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxPixelSize.rounded(.up)),
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
     private static func makeVideoThumbnail(url: URL, height: CGFloat) -> NSImage? {
